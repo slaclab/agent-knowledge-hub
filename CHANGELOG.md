@@ -20,6 +20,10 @@
 
 - **Adding a skill from a public repo works when `GITHUB_TOKEN` is revoked or expired** — GitHub answers 401 to any request that carries a dead token, even for a public repo, so every scan failed with `GitHub API error: 401`. The backend now repeats a rejected request without the token and logs `GITHUB_TOKEN rejected`, so a dead token slows public reads instead of stopping them. Anonymous requests are limited to 60 per hour per IP address, so replace the token when the log line appears. A rejected GitHub App token still fails as before, because an anonymous request cannot read a private repo.
 
+### Security: three backend dependencies upgraded
+
+- **`certifi` 2026.11.20, `dnspython` 2.9.2 and `opentelemetry-api` 1.45.2** — the backend lockfiles pinned versions with known advisories (PYSEC-2026-4320, CVE-2026-128089 and CVE-2026-126360), and the image build's `pip-audit` step stopped on them. Only these three pins and their hashes changed, in `requirements.lock` and `requirements-dev.lock`. `pip-audit` now reports no known vulnerabilities, and the backend suite passes.
+
 ## 0.21.0 — 2026-10-16
 
 ### Skillsets: pages for browsing and curating (#006, frontend)

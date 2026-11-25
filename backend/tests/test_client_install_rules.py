@@ -1896,3 +1896,25 @@ def test_composed_steps_are_gone():
     for section in ("### Install\n", "### Update", "### Rate"):
         body = text.split(section, 1)[1].split("\n### ", 1)[0]
         assert "lowercase letters, digits and `-`" in body, section
+
+
+# ---------------------------------------------------------------------------
+# #057 — install --exact keeps one clone per skill where the checker reads it
+# ---------------------------------------------------------------------------
+
+class TestExactInstallClonePaths:
+    """A session once cloned two skills of one repository into a shared `<dir>/repo-1`.
+    `akh-copy-skill` reads only `<dir>/repo`, so it reported the skill folder missing."""
+
+    def step_five(self) -> str:
+        section = skill_text().split("### Install exactly what was confirmed", 1)[1].split("\n### ", 1)[0]
+        return next(line for line in section.splitlines() if line.startswith("5. "))
+
+    def test_each_skill_clones_into_its_own_numbered_directory(self):
+        assert "`<dir>/<i>/repo`" in self.step_five()
+
+    def test_skills_that_share_a_repository_do_not_share_a_clone(self):
+        assert "even when skills share a repository and a commit" in self.step_five()
+
+    def test_the_checker_reads_only_the_clone_the_step_names(self):
+        assert 'os.path.join(d, "repo")' in command("akh-copy-skill")

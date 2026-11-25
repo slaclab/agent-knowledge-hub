@@ -1918,3 +1918,13 @@ class TestExactInstallClonePaths:
 
     def test_the_checker_reads_only_the_clone_the_step_names(self):
         assert 'os.path.join(d, "repo")' in command("akh-copy-skill")
+
+    def member_step(self) -> str:
+        section = skill_text().split("### Install skillset", 1)[1].split("\n### ", 1)[0]
+        return next(line for line in section.splitlines() if "A listed member prints its installing line" in line)
+
+    def test_each_skillset_member_clones_into_its_own_numbered_directory(self):
+        assert "`<dir>/<i>/repo`" in self.member_step()
+
+    def test_members_that_share_a_repository_do_not_share_a_clone(self):
+        assert "even when members share a repository and a commit" in self.member_step()

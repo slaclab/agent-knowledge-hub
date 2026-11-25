@@ -20,7 +20,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: frontend
-          image: slaclab/agent-knowledge-hub-frontend:0.21.0@sha256:46d011acef8c967782722cf6481a7bc5dd4fe2231d094421dab6c8e1fa08104c
+          image: slaclab/agent-knowledge-hub-frontend:0.21.1@sha256:777ba7be44981aa185b57ebcf1ac51de36791a2ed7594bf1b7a3924ba8af3405
           imagePullPolicy: Always
           ports:
             - containerPort: 3000

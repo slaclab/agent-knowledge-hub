@@ -16,6 +16,10 @@
 
 **New docs:** `docs/adr/adr-u44-client-workspace-install.md`.
 
+### Fixed: an expired GitHub token no longer blocks public repos
+
+- **Adding a skill from a public repo works when `GITHUB_TOKEN` is revoked or expired** — GitHub answers 401 to any request that carries a dead token, even for a public repo, so every scan failed with `GitHub API error: 401`. The backend now repeats a rejected request without the token and logs `GITHUB_TOKEN rejected`, so a dead token slows public reads instead of stopping them. Anonymous requests are limited to 60 per hour per IP address, so replace the token when the log line appears. A rejected GitHub App token still fails as before, because an anonymous request cannot read a private repo.
+
 ## 0.21.0 — 2026-10-16
 
 ### Skillsets: pages for browsing and curating (#006, frontend)

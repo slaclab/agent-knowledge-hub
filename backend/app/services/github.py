@@ -144,6 +144,12 @@ class GitHubFetcher:
         pat = settings.github_token
         data, status_code = await self._try_fetch_repo(owner, repo, pat)
 
+        if status_code == 401 and pat:
+            # GitHub rejects a revoked PAT even on public repos; drop it for the whole fetch.
+            logger.warning("GITHUB_TOKEN rejected for %s/%s — fetching without it; replace the token", owner, repo)
+            pat = None
+            data, status_code = await self._try_fetch_repo(owner, repo, None)
+
         if status_code == 200:
             return await self._build_snapshot(owner, repo, data, pat)
 
@@ -429,10 +435,16 @@ class GitHubScanner(SourceScanner):
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.get(url, headers=headers)
             if resp.status_code == 401 and token:
-                logger.warning("[API] 401 on %s — invalidating app token and retrying", path)
-                from app.services.github_app import github_app_client
-                await github_app_client.invalidate(owner=owner)
-                resp = await client.get(url, headers=headers)
+                if token == settings.github_token:
+                    # GitHub rejects a revoked PAT even on public repos; anonymous reads still work.
+                    logger.warning("[API] GITHUB_TOKEN rejected on %s — retrying without it; replace the token", path)
+                    anonymous = {k: v for k, v in headers.items() if k != "Authorization"}
+                    resp = await client.get(url, headers=anonymous)
+                else:
+                    logger.warning("[API] 401 on %s — invalidating app token and retrying", path)
+                    from app.services.github_app import github_app_client
+                    await github_app_client.invalidate(owner=owner)
+                    resp = await client.get(url, headers=headers)
             if resp.status_code == 200:
                 logger.debug("[API] GET %s → 200 OK", path)
                 return resp.json(), 200

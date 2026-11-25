@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.1 — 2026-11-25
 
 ### Client: workspace installs and the development catalog (#057)
 

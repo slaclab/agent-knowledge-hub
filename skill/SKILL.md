@@ -13,7 +13,7 @@ Interact with the SLAC S3DF skills catalog without leaving your agent session.
 **Skills directory:** `~/.claude/skills/`, or the workspace's under § Workspace installs
 **Commands directory:** `~/.claude/commands/`
 **Agents directory:** `~/.claude/agents/`
-**Token file:** `.s3df-access-token` in your account's real home directory (the one `getent passwd` gives), or `~/.s3df-access-token` when the real home has none. The helper below reads it; you never do.
+**Token file:** `.s3df-access-token` in your account's real home directory (the one `getent passwd` gives), or `~/.s3df-access-token` when the real home has none. The helper below reads it; you never do. On a Cogito host the helper asks the node's sign-in session first and uses the file only when that gives nothing, so a host with no token file still signs in.
 
 ---
 

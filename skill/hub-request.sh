@@ -1,6 +1,11 @@
 # hub-request.sh: the /agent-knowledge-hub client's only route to the catalog, and the only
 # reader of the S3DF token. Run as:  sh hub-request.sh <GET|POST> <path>
 #
+# Where the image has `cogito-token` (a Cogito host), that helper asks the node's oidc-agent for the
+# login first and reads the token file only as its fallback, so a host with no token file still signs
+# in. Anywhere else this script reads the token file itself. Either way the token reaches this script
+# as the helper's output or the file's text and nothing else.
+#
 # The token never appears in a process's arguments or in a file: it reaches curl on file
 # descriptor 3 through a pipe from the printf builtin, and every other command that touches it
 # reads it from the token file or a pipe. Requests go only to one of the two origins below, the
@@ -29,18 +34,24 @@
 # cleared, because one that arrives exported would carry the token into curl's environment.
 set +aeux
 unset -f printf test command umask ulimit getent id cut tr rm cat mktemp curl
-unset origin tokfile home tok f checked name code rc slug rest IFS
+unset origin tokfile home tok f checked name code rc slug rest IFS helper account
 PATH=/usr/bin:/bin
 LC_ALL=C
 export PATH LC_ALL
+# Nothing in the caller's environment may steer which login the helper returns or what code it loads:
+# the account comes from AKH_INSTANCE below, and a preloaded library would run inside the helper.
+unset COGITO_OIDC_ACCOUNT LD_PRELOAD LD_LIBRARY_PATH
 ulimit -c 0
 
 origin=https://agent-knowledge-hub.slac.stanford.edu
 tokfile=.s3df-access-token
+helper=/usr/local/bin/cogito-token
+account=
 case ${AKH_INSTANCE-} in
     dev)
         origin=https://agent-knowledge-hub-dev.slac.stanford.edu
-        tokfile=.s3df-dev-access-token ;;
+        tokfile=.s3df-dev-access-token
+        account=s3df-dev ;;
 esac
 
 refuse() {
@@ -88,7 +99,28 @@ esac
 # The token: from the account's real home, or from $HOME when the real home has none. A file in
 # the real home that fails the shape check is refused, not skipped.
 home=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6)
+# The login helper first, where the image has one. Its answer must pass the same shape check as the
+# file's text; one that does not is dropped without a word, and the file route below says what is
+# wrong. The helper is given the file's path and, on the development instance, the agent's account,
+# and never the token.
+tok=
+if test -x "$helper"; then
+    f=${home:+$home/$tokfile}
+    case $f in "") f=${HOME:+$HOME/$tokfile} ;; esac
+    if test -n "$f"; then
+        if test -n "$account"; then
+            tok=$("$helper" --account "$account" "$f" 2>/dev/null | tr -d '\r\n')
+        else
+            tok=$("$helper" "$f" 2>/dev/null | tr -d '\r\n')
+        fi
+    fi
+    case $tok in
+        ""|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) tok= ;;
+    esac
+fi
 checked=
+case $tok in
+"")
 for f in "${home:+$home/$tokfile}" "${HOME:+$HOME/$tokfile}"; do
     case $f in "" | "$checked") continue ;; esac
     checked="${checked:+$checked, }$f"
@@ -101,7 +133,8 @@ for f in "${home:+$home/$tokfile}" "${HOME:+$HOME/$tokfile}"; do
         esac
         break
     fi
-done
+done ;;
+esac
 case ${tok-} in
     "") printf 'agent-knowledge-hub: no token file: %s\n' "${checked:-no home directory}" >&2
         exit 3 ;;

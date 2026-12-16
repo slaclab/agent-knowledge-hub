@@ -1,10 +1,11 @@
 # hub-request.sh: the /agent-knowledge-hub client's only route to the catalog, and the only
 # reader of the S3DF token. Run as:  sh hub-request.sh <GET|POST> <path>
 #
-# Where the image has `cogito-token` (a Cogito host), that helper asks the node's oidc-agent for the
-# login first and reads the token file only as its fallback, so a host with no token file still signs
-# in. Anywhere else this script reads the token file itself. Either way the token reaches this script
-# as the helper's output or the file's text and nothing else.
+# Where the image has `cogito-token` (a Cogito host), that helper's answer is final: it asks the node's
+# oidc-agent, and for the production catalog the token file when the agent gives nothing; this script
+# then reads no token file of its own, and exits 3 when the helper gives no login. Anywhere else this
+# script reads the production token file itself, and the development catalog is refused. Either way the
+# token reaches this script as the helper's output or the file's text and nothing else.
 #
 # The token never appears in a process's arguments or in a file: it reaches curl on file
 # descriptor 3 through a pipe from the printf builtin, and every other command that touches it
@@ -40,7 +41,7 @@ LC_ALL=C
 export PATH LC_ALL
 # Nothing in the caller's environment may steer which login the helper returns or what code it loads:
 # the account comes from AKH_INSTANCE below, and a preloaded library would run inside the helper.
-unset COGITO_OIDC_ACCOUNT LD_PRELOAD LD_LIBRARY_PATH
+unset COGITO_OIDC_ACCOUNT COGITO_OIDC_DIR LD_PRELOAD LD_LIBRARY_PATH
 ulimit -c 0
 
 origin=https://agent-knowledge-hub.slac.stanford.edu

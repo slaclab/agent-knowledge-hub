@@ -813,14 +813,16 @@ class TestLoginHelper:
         seen = tmp_path / "seen"
         body = (f'echo "args=$*" >> {seen}; echo "account=${{COGITO_OIDC_ACCOUNT-unset}}" >> {seen}; '
                 f'echo "preload=${{LD_PRELOAD-unset}}" >> {seen}; echo "libs=${{LD_LIBRARY_PATH-unset}}" >> {seen}; '
-                f'echo agent.token-value')
+                f'echo "oidcdir=${{COGITO_OIDC_DIR-unset}}" >> {seen}; echo agent.token-value')
         result = self.go(shell, tmp_path, catalog, homes, body, COGITO_OIDC_ACCOUNT="s3df-dev",
-                         LD_PRELOAD="/tmp/evil.so", LD_LIBRARY_PATH="/tmp/evil")
+                         LD_PRELOAD="/tmp/evil.so", LD_LIBRARY_PATH="/tmp/evil", COGITO_OIDC_DIR="/tmp/evil-oidc")
         assert result.returncode == 0
         text = seen.read_text()
         assert "file.token-value" not in text and "agent.token-value" not in text
         assert "account=unset" in text, "an account named in the environment must not steer the helper"
         assert "preload=unset" in text and "libs=unset" in text
+        # The helper loads its oidc-token from COGITO_OIDC_DIR when none is on /usr/bin (review L4).
+        assert "oidcdir=unset" in text
 
     def test_the_helpers_token_never_reaches_a_process_argument_or_the_output(self, shell, catalog, homes, tmp_path):
         agent = secrets.token_urlsafe(32)

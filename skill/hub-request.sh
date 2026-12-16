@@ -34,7 +34,7 @@
 # cleared, because one that arrives exported would carry the token into curl's environment.
 set +aeux
 unset -f printf test command umask ulimit getent id cut tr rm cat mktemp curl
-unset origin tokfile home tok f checked name code rc slug rest IFS helper account
+unset origin tokfile home tok f checked name code rc slug rest IFS helper account login
 PATH=/usr/bin:/bin
 LC_ALL=C
 export PATH LC_ALL
@@ -99,23 +99,32 @@ esac
 # The token: from the account's real home, or from $HOME when the real home has none. A file in
 # the real home that fails the shape check is refused, not skipped.
 home=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6)
-# The login helper first, where the image has one. Its answer must pass the same shape check as the
-# file's text; one that does not is dropped without a word, and the file route below says what is
-# wrong. The helper is given the file's path and, on the development instance, the agent's account,
-# and never the token.
+# The host's login helper, where the image has one, and its answer is final: when it gives no login,
+# no token file is read here instead (cogito TODO #372). It is given, and never the token, the
+# development account alone on the development instance, where no file is ever read, and the
+# production file's path otherwise, which it reads only when the node's sign-in session gives nothing.
+# An answer that fails the token's shape check counts as none and is never printed. Without the helper,
+# production reads its file below, and the development instance refuses.
 tok=
 if test -x "$helper"; then
-    f=${home:+$home/$tokfile}
-    case $f in "") f=${HOME:+$HOME/$tokfile} ;; esac
-    if test -n "$f"; then
-        if test -n "$account"; then
-            tok=$("$helper" --account "$account" "$f" 2>/dev/null | tr -d '\r\n')
-        else
-            tok=$("$helper" "$f" 2>/dev/null | tr -d '\r\n')
-        fi
+    if test -n "$account"; then
+        tok=$("$helper" --account "$account" 2>/dev/null | tr -d '\r\n')
+    else
+        f=${home:+$home/$tokfile}
+        case $f in "") f=${HOME:+$HOME/$tokfile} ;; esac
+        case $f in "") ;; *) tok=$("$helper" "$f" 2>/dev/null | tr -d '\r\n') ;; esac
     fi
     case $tok in
-        ""|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) tok= ;;
+        ""|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*)
+            case $account in "") login="s3df login" ;; *) login="s3df login --dev" ;; esac
+            printf "agent-knowledge-hub: no sign-in: the host's login helper gave none; run: %s\n" "$login" >&2
+            exit 3 ;;
+    esac
+else
+    case $account in
+        "") ;;
+        *) printf "agent-knowledge-hub: no sign-in: the development catalog takes only the host's login helper; run: s3df login --dev\n" >&2
+           exit 3 ;;
     esac
 fi
 checked=

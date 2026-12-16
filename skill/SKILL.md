@@ -13,7 +13,7 @@ Interact with the SLAC S3DF skills catalog without leaving your agent session.
 **Skills directory:** `~/.claude/skills/`, or the workspace's under § Workspace installs
 **Commands directory:** `~/.claude/commands/`
 **Agents directory:** `~/.claude/agents/`
-**Token file:** `.s3df-access-token` in your account's real home directory (the one `getent passwd` gives), or `~/.s3df-access-token` when the real home has none. The helper below reads it; you never do. On a Cogito host the helper asks the node's sign-in session first and uses the file only when that gives nothing, so a host with no token file still signs in.
+**Token file:** `.s3df-access-token` in your account's real home directory (the one `getent passwd` gives), or `~/.s3df-access-token` when the real home has none. The helper below reads it; you never do. On a Cogito host the helper asks the host's login helper instead, which uses the node's sign-in session and, for the production catalog only, the file when the session gives nothing; its answer is final, so the helper never reads a token file of its own there. The development catalog is reached only through the host's login helper.
 
 ---
 
@@ -1481,6 +1481,7 @@ The helper's exit status selects the case. For exits 6 and 7, read the status or
 **Sign-in cases.** Show the case's line, then the renewal steps below.
 
 - **No token file (exit 3):** `No S3DF sign-in found at <each path the helper checked>.` The helper's last line of standard error lists the paths after `no token file:`.
+- **No sign-in on a Cogito host (exit 3):** `No S3DF sign-in on this host. Run s3df login in a terminal on the node (s3df login --dev for the development catalog), then ask again.` The helper's last line of standard error starts `no sign-in:` and names the command.
 - **Malformed token file (exit 4):** `The S3DF token file <path> does not hold a valid token.` The path follows `malformed token file:` in the helper's last line of standard error.
 - **Token refused (exit 5):** `The catalog did not accept your S3DF sign-in. It has most likely expired.` Do not show the response body.
 

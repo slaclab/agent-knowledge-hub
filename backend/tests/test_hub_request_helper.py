@@ -676,6 +676,7 @@ ALLOWED_FRONTMATTER = {"name", "description", "when_to_use", "argument-hint", "a
 
 FR7_LINES = [
     "No S3DF sign-in found at",
+    "No S3DF sign-in on this host.",
     "does not hold a valid token.",
     "The catalog did not accept your S3DF sign-in. It has most likely expired.",
     "To sign in again:",
@@ -743,7 +744,9 @@ def stub_login_helper(tmp_path: Path, body: str) -> str:
 @each_shell
 class TestLoginHelper:
     """TODO #347: the image's `cogito-token` asks the node's oidc-agent and falls back to the file, so a
-    host with no token file still sends a login. A node without the helper reads the file as before."""
+    host with no token file still sends a login. Its answer is final (cogito TODO #372): when it gives no
+    login, the client reads no token file of its own. A node without the helper reads the production file
+    as before, and never a development one."""
 
     def go(self, shell, tmp_path, catalog, homes, body, **env):
         helper = stub_login_helper(tmp_path, body)
@@ -775,24 +778,31 @@ class TestLoginHelper:
         run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes, AKH_INSTANCE="dev"))
         assert calls.read_text().splitlines() == [
             str(homes["real"] / TOKEN_FILE),
-            f"--account s3df-dev {homes['real'] / DEV_TOKEN_FILE}"]
+            "--account s3df-dev"]
 
-    def test_a_failing_helper_falls_back_to_the_file(self, shell, catalog, homes, tmp_path):
-        token = write_token(homes["real"])
-        result = self.go(shell, tmp_path, catalog, homes, "exit 1")
-        assert result.returncode == 0
-        assert catalog.requests[0]["authorization"] == f"Bearer {token}", "header mismatch (not printed)"
-
-    def test_a_failing_helper_and_no_file_still_names_both_paths(self, shell, catalog, homes, tmp_path):
+    def test_a_failing_helper_is_final_and_no_token_file_is_read(self, shell, catalog, homes, tmp_path):
+        write_token(homes["real"])
+        write_token(homes["session"])
         result = self.go(shell, tmp_path, catalog, homes, "exit 1")
         assert result.returncode == 3
         assert catalog.requests == []
-        line = last_err(result)
-        assert str(homes["real"] / TOKEN_FILE) in line and str(homes["session"] / TOKEN_FILE) in line
+        assert last_err(result) == "agent-knowledge-hub: no sign-in: the host's login helper gave none; run: s3df login"
+
+    def test_a_failing_helper_on_dev_names_the_dev_login(self, shell, catalog, second, homes, tmp_path):
+        (homes["real"] / DEV_TOKEN_FILE).write_text(secrets.token_urlsafe(32) + "\n")
+        helper = stub_login_helper(tmp_path, "exit 1")
+        copy = make_copy(tmp_path, f"http://127.0.0.1:{catalog.port}", str(homes["real"]),
+                         f"http://127.0.0.1:{second.port}", login_helper=helper)
+        result = run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes, AKH_INSTANCE="dev"))
+        assert result.returncode == 3
+        assert catalog.requests == [] and second.requests == []
+        assert last_err(result) == ("agent-knowledge-hub: no sign-in: the host's login helper gave none; "
+                                    "run: s3df login --dev")
 
     @pytest.mark.parametrize("answer", ["<html>no</html>", "two words", "tok;rm -rf", ""])
     def test_a_helper_answer_that_is_not_a_token_is_never_sent_or_printed(
             self, shell, catalog, homes, tmp_path, answer):
+        write_token(homes["real"])
         result = self.go(shell, tmp_path, catalog, homes, f"echo '{answer}'")
         assert result.returncode == 3
         assert catalog.requests == []
@@ -830,17 +840,28 @@ class TestLoginHelper:
 @needs_proc
 @each_shell
 class TestInstance:
-    def test_dev_instance_sends_the_dev_token_to_the_dev_origin(self, shell, catalog, second, homes, tmp_path):
+    def test_dev_instance_sends_the_helpers_dev_login_to_the_dev_origin(self, shell, catalog, second, homes, tmp_path):
         write_token(homes["real"])
         dev = secrets.token_urlsafe(32)
-        (homes["real"] / DEV_TOKEN_FILE).write_text(dev + "\n")
+        helper = stub_login_helper(tmp_path, f'[ "$*" = "--account s3df-dev" ] && echo {dev}')
         copy = make_copy(tmp_path, f"http://127.0.0.1:{catalog.port}", str(homes["real"]),
-                         f"http://127.0.0.1:{second.port}")
+                         f"http://127.0.0.1:{second.port}", login_helper=helper)
         result = run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes, AKH_INSTANCE="dev"))
         assert result.returncode == 0
         assert catalog.requests == []
         assert len(second.requests) == 1
         assert second.requests[0]["authorization"] == f"Bearer {dev}", "header mismatch (not printed)"
+
+    def test_dev_instance_reads_no_token_file_without_the_helper(self, shell, catalog, second, homes, tmp_path):
+        (homes["real"] / DEV_TOKEN_FILE).write_text(secrets.token_urlsafe(32) + "\n")
+        (homes["session"] / DEV_TOKEN_FILE).write_text(secrets.token_urlsafe(32) + "\n")
+        copy = make_copy(tmp_path, f"http://127.0.0.1:{catalog.port}", str(homes["real"]),
+                         f"http://127.0.0.1:{second.port}")
+        result = run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes, AKH_INSTANCE="dev"))
+        assert result.returncode == 3
+        assert catalog.requests == [] and second.requests == []
+        assert last_err(result) == ("agent-knowledge-hub: no sign-in: the development catalog takes only the "
+                                    "host's login helper; run: s3df login --dev")
 
     @pytest.mark.parametrize("value", ["", "prod", "DEV", "dev ", "staging"])
     def test_any_other_value_uses_production(self, shell, catalog, second, homes, tmp_path, value):
@@ -861,5 +882,3 @@ class TestInstance:
         result = run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes, AKH_INSTANCE="dev"))
         assert result.returncode == 3
         assert catalog.requests == [] and second.requests == []
-        line = last_err(result)
-        assert str(homes["real"] / DEV_TOKEN_FILE) in line and str(homes["session"] / DEV_TOKEN_FILE) in line

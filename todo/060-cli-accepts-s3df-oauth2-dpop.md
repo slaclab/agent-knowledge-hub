@@ -2,7 +2,7 @@
 
 > **Priority:** 🟡 P2 — Medium
 > **Status:** 🔄 In Progress
-> **Branch:** — (planned: `feat/cli-dpop-auth`)
+> **Branch:** `feat/cli-dpop-auth` (merged to `main` for 0.22.0)
 > **PR:** —
 > **Created:** 2026-12-19
 > **Shipped:** —
@@ -16,6 +16,18 @@
 **Decided by the owner on 2026-12-19:** the token audience is the hub's `/cli` resource, not the bare origin (see Key Decisions › Audience).
 
 **Related work:** the branch `feat/cogito-token-helper` (cogito #347) is unmerged. It makes `skill/hub-request.sh` ask `/usr/local/bin/cogito-token` for a Dex token first. This task changes what the backend accepts. In a Cogito session the harness relay, not `hub-request.sh`, adds the token and proof (Open Questions › Client path).
+
+---
+
+## Handoff
+
+**State on 2026-12-19:** Slices 1 and 2 are built and merged for release 0.22.0, which goes to dev. The prod settings are written but not applied.
+
+**Next steps:**
+1. Confirm with the k8s-auth session that dev tokens for `https://agent-knowledge-hub-dev.slac.stanford.edu/cli` come from `https://sdf-authnz-dev.slac.stanford.edu/oauth2`. Dev's settings assume it, as LiteLLM's do. Tokens from the prod issuer would be refused on `iss`.
+2. When the Cogito relay is ready, run the dev live check with a real cogito-host token through the relay.
+3. Slice 3: once k8s-auth registers the prod resource and the owner approves, release to prod. The prod overlays already hold the settings.
+4. Point `skill/hub-request.sh` at the relay URL in Cogito sessions, in its own task, and reconcile it with the unmerged `feat/cogito-token-helper` branch.
 
 ---
 

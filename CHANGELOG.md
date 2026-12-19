@@ -4,9 +4,14 @@
 
 ### The `/cli` API accepts s3df-oauth2 DPoP-bound tokens (#060)
 
-- **Cogito sessions can call the catalog with the host's sign-in** — the backend accepts `Authorization: DPoP <token>` with a `DPoP` proof, beside the Dex bearer token. It checks the s3df-oauth2 access token (issuer, signature, audience `<origin>/cli`, `client_id` `cogito-host`) and the proof (RFC 9449: method, URL, a 60-second `iat` window, `ath`, the key's thumbprint against the token's `cnf.jkt`, and a `jti` no replica has seen). The branch stays off until `OAUTH2_ISSUER`, `OAUTH2_JWKS_URI` and `OAUTH2_RESOURCE` are set. A DPoP-bound token sent as `Bearer` is refused.
-- **DPoP sign-ins reach only the client's six routes** — listing the catalog summary, reading a skill or skillset, submitting a skill, rating one and recording an install. Any other route, admin routes included, answers 403 `insufficient_scope` to a DPoP request. Dex sign-ins have no such limit.
-- **Every 401 carries a `WWW-Authenticate` challenge** — including the Dex bearer path, which sent none. Status codes and bodies are unchanged.
+- **The catalog is ready for Cogito's own sign-in** — once Cogito's relay ships, a Cogito session can list, read, install, rate and submit skills with the sign-in the host already holds, with no second `s3df login`. A stolen token is useless without the host's private key, and a captured request cannot be sent again. Sessions outside Cogito keep working as before.
+- **These sign-ins reach only what the client needs** — listing the catalog summary, reading a skill or skillset, submitting a skill, rating one and recording an install. Any other route, admin routes included, answers 403 `insufficient_scope`. Dex sign-ins have no such limit.
+- **Every 401 now says how to sign in** — each carries a `WWW-Authenticate` challenge, including the Dex bearer path, which sent none. Status codes and bodies are unchanged.
+
+### For contributors
+
+- The backend accepts `Authorization: DPoP <token>` with a `DPoP` proof (RFC 9449), beside the Dex bearer token. It checks the s3df-oauth2 access token (issuer, signature, audience `<origin>/cli`, `client_id` `cogito-host`) and the proof (method, URL, a 60-second `iat` window, `ath`, the key's thumbprint against the token's `cnf.jkt`, and a `jti` no replica has seen, kept in the new `dpop_proof_jtis` collection). A DPoP-bound token sent as `Bearer` is refused.
+- The branch stays off until `OAUTH2_ISSUER`, `OAUTH2_JWKS_URI` and `OAUTH2_RESOURCE` are set. Dev's overlay sets them for `sdf-authnz-dev`. Prod's overlay holds them too, for when prod runs this release.
 
 **New docs:** `docs/adr/adr-u45-cli-accepts-dpop-tokens.md`.
 

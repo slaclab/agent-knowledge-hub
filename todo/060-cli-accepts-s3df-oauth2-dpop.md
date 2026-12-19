@@ -180,7 +180,8 @@ Every AC is verified by a test in a new `backend/tests/test_auth_dpop.py`. The f
 | User id equals `sub` | Yes. For the owner, the s3df-oauth2 token has `sub` `ytl` and the Dex token has `name` `ytl`. Dex's own `sub` is opaque. The s3df-oauth2 token has no `name` claim | Measured by the owner on production, 2026-12-19, printing claims only; relayed by the k8s-auth session |
 | Access token as minted | Header `typ` `at+jwt`, `alg` `RS256`. `iss` `https://sdf-authnz.slac.stanford.edu/oauth2`, `client_id` `cogito-host`, `aud` the resource as a single string, `scope` `access_as_user`, `cnf` `{jkt}` | Same measurement |
 | Proof as signed | `alg` `ES256` only, `jwk` `kty` `EC` `crv` `P-256`, `typ` `dpop+jwt`. Claims `jti`, `htm`, `htu`, `iat`, `ath` | Same measurement |
-| `aud` comparison | PyJWT compares a string `aud` to the expected audience by exact equality, so `<origin>/cli` must match byte for byte | Re-check in PyJWT 2.15.1 `_validate_aud` before Slice 1 |
+| `aud` comparison | PyJWT 2.15.1 compares a string `aud` to the expected audience by exact equality: `<origin>/cli` passes, while `<origin>/cli/` and `<origin>` are refused | A local probe against the locked PyJWT, 2026-12-19 |
+| Issuers | `https://sdf-authnz-dev.slac.stanford.edu/oauth2` (dev) and `https://sdf-authnz.slac.stanford.edu/oauth2` (prod). Each discovery document names `<issuer>/jwks` as its `jwks_uri` and lists `ES256` and `EdDSA` under `dpop_signing_alg_values_supported`. Each JWKS holds one RSA signing key, which PyJWT 2.15.1 loads as RS256 | The public discovery documents and JWKS, read 2026-12-19. The dev values mirror LiteLLM's dev overlay (`S3DF_OAUTH2_*` in ai-playground-deploy) |
 | Reference pattern | ai-playground-deploy `kubernetes/overlays/prod/litellm/etc/custom_auth.py`, `_authenticate_dpop` (merged in PR #16) | Read with the owner's permission. It checks token `alg` RS256, `typ` `at+jwt`, `iss`, `aud`, `exp`, `iat`, `sub`, `cnf.jkt` shape and `client_id`. It does **not** verify the proof: the authnz gateway in front of LiteLLM does, and forwards `X-Auth-Request-Dpop-Jkt` |
 
 ---
@@ -245,7 +246,9 @@ The ADR for these decisions is written in Slice 1. The next free number is the n
 - [x] Read ai-playground-deploy PR #16 `custom_auth.py` (owner permission)
 - [x] Settle the client path and proof algorithm with the k8s-auth session (2026-12-19)
 - [x] Slice 1, tests first (2026-12-19). `get_current_user` stays synchronous; the `jti` insert reaches the event loop through `anyio.from_thread.run` from FastAPI's worker thread, instead of a separate async dependency, so no route signature changes
-- [ ] Slice 2 live check on dev
+- [x] Slice 2 dev settings: `OAUTH2_*` in this repository's `kubernetes/overlays/dev/kustomization.yaml` and in ai-playground-deploy's `kubernetes/overlays/dev/agent-knowledge-hub/backend-deployment.yaml` (2026-12-19)
+- [ ] Slice 2 release to dev
+- [ ] Slice 2 live check on dev with a real cogito-host token
 - [ ] Slice 3 after owner approval
 
 ---

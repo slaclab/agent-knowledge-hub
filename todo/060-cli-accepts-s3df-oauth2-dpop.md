@@ -15,7 +15,7 @@
 
 **Decided by the owner on 2026-12-19:** the token audience is the hub's `/cli` resource, not the bare origin (see Key Decisions › Audience).
 
-**Related work:** the branch `feat/cogito-token-helper` (cogito #347) is unmerged. It makes `skill/hub-request.sh` ask `/usr/local/bin/cogito-token` for a Dex token first. This task changes what the backend accepts. Which client path signs requests is Open Question 1.
+**Related work:** the branch `feat/cogito-token-helper` (cogito #347) is unmerged. It makes `skill/hub-request.sh` ask `/usr/local/bin/cogito-token` for a Dex token first. This task changes what the backend accepts. In a Cogito session the harness relay, not `hub-request.sh`, adds the token and proof (Open Questions › Client path).
 
 ---
 
@@ -43,7 +43,7 @@ Signed-in Cogito sessions hold the host's cogito-host token, which s3df-oauth2 i
 ## Non-Goals
 
 - Server-issued DPoP nonces (`DPoP-Nonce`, RFC 9449 §8). The proof `iat` window and the `jti` cache bound replay without them.
-- Changes to `skill/hub-request.sh` or how the client obtains a proof. Open Question 1 decides that, and it lands in its own task.
+- Changes to `skill/hub-request.sh`. In a Cogito session the harness relay sends the request and adds the token and proof (Open Questions › Client path), so the client change is pointing `hub-request.sh` at the relay's URL. That change lands in its own task.
 - DPoP on the web UI. The frontend keeps the `X-Internal-Secret` path.
 - Removing the Dex path.
 
@@ -91,12 +91,12 @@ Where: `get_current_user` in `backend/app/auth.py`, as a new branch beside Path 
 - `iss` equals `settings.oauth2_issuer`, and `aud` contains `settings.oauth2_resource`.
 - `exp`, `iat`, `sub` and `cnf.jkt` are present. `exp` is in the future. This decode does not use the proof's leeway (FR-3).
 - `client_id` is in `settings.oauth2_client_ids` (default `cogito-host`), as the LiteLLM hook requires.
-- The user id is `sub`, stripped, which must match the regex Path 2 applies to `X-Forwarded-User`. The LiteLLM hook also lowercases `sub`. The hub does not lowercase the Dex `name` today, so lowercasing waits on Measured facts › User id equals `sub`.
+- The user id is `sub`, stripped, which must match the regex Path 2 applies to `X-Forwarded-User`. The hub does not lowercase `sub`, which the LiteLLM hook does, because the hub does not lowercase the Dex `name` and the two match exactly (Measured facts › User id equals `sub`).
 - A JWKS fetch failure answers 503, not 401, as the LiteLLM hook does, so an outage is not reported as a bad sign-in.
 
 **FR-3 — DPoP proof checks (RFC 9449 §4.3).** Exactly one `DPoP` header is present (FR-1), and:
 - The proof carries `jti`, `htm`, `htu`, `iat` and `ath` (§4.3 item 3). A proof missing any of them is refused. `ath` and `cnf.jkt` are base64url without padding (RFC 7515 §2).
-- The proof's JOSE header has `typ` `dpop+jwt` and an asymmetric `alg` from an explicit allow-list (Open Question 2). Its `jwk` carries none of `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`. The `jwk`'s `kty` and `crv` must match `alg` (ES256 requires EC P-256; `oct` is always refused), so the key is used with one algorithm (RFC 8725 §3.1). The key is built with `PyJWK(jwk, algorithm=alg)`. If RS256 is allowed, the modulus is 2048 to 4096 bits and `e` is 65537.
+- The proof's JOSE header has `typ` `dpop+jwt` and `alg` `ES256`, the only member of the allow-list, because the cogito-host signer signs with ES256 only (Measured facts › Proof as signed). Its `jwk` carries none of `d`, `p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`. The `jwk`'s `kty` and `crv` must match `alg` (ES256 requires EC P-256; `oct` is always refused), so the key is used with one algorithm (RFC 8725 §3.1). The key is built with `PyJWK(jwk, algorithm=alg)`.
 - The signature verifies with that `jwk`.
 - `htm` equals the request method.
 - `htu`, with its query and fragment removed, equals `settings.oauth2_resource` + the request's raw path (`request.scope["raw_path"]`, still percent-encoded; `request.url.path` is decoded and is not used). Both sides pass through RFC 3986 §6.2.2 and §6.2.3 normalization before the comparison (RFC 9449 §4.3 SHOULD; owner, 2026-12-19): lowercase scheme and host, drop the default port `:443`, uppercase percent-encoding hex digits, decode percent-encoded unreserved characters, and remove dot segments. The backend never builds `htu` from the request's own scheme or host: behind the HTTPRoute it sees the internal host and a path with `/cli` removed.
@@ -177,7 +177,10 @@ Every AC is verified by a test in a new `backend/tests/test_auth_dpop.py`. The f
 | `/cli` prefix | Removed before the backend sees the path | Comments in `kubernetes/overlays/*/ingress-api.yaml`; the HTTPRoute in #052 › Measured facts |
 | JWT libraries | `pyjwt==2.15.1`, `cryptography==50.0.2` | `grep -in '^pyjwt\|^cryptography' backend/requirements.lock` |
 | Hub user id source | Dex `name` claim, stripped | `_validate_slac_jwt` in `backend/app/auth.py` |
-| User id equals `sub` | **Not measured** | Decode one s3df-oauth2 token and one Dex token for the same person; compare `sub` with `name`. Needs a token from the cogito side |
+| User id equals `sub` | Yes. For the owner, the s3df-oauth2 token has `sub` `ytl` and the Dex token has `name` `ytl`. Dex's own `sub` is opaque. The s3df-oauth2 token has no `name` claim | Measured by the owner on production, 2026-12-19, printing claims only; relayed by the k8s-auth session |
+| Access token as minted | Header `typ` `at+jwt`, `alg` `RS256`. `iss` `https://sdf-authnz.slac.stanford.edu/oauth2`, `client_id` `cogito-host`, `aud` the resource as a single string, `scope` `access_as_user`, `cnf` `{jkt}` | Same measurement |
+| Proof as signed | `alg` `ES256` only, `jwk` `kty` `EC` `crv` `P-256`, `typ` `dpop+jwt`. Claims `jti`, `htm`, `htu`, `iat`, `ath` | Same measurement |
+| `aud` comparison | PyJWT compares a string `aud` to the expected audience by exact equality, so `<origin>/cli` must match byte for byte | Re-check in PyJWT 2.15.1 `_validate_aud` before Slice 1 |
 | Reference pattern | ai-playground-deploy `kubernetes/overlays/prod/litellm/etc/custom_auth.py`, `_authenticate_dpop` (merged in PR #16) | Read with the owner's permission. It checks token `alg` RS256, `typ` `at+jwt`, `iss`, `aud`, `exp`, `iat`, `sub`, `cnf.jkt` shape and `client_id`. It does **not** verify the proof: the authnz gateway in front of LiteLLM does, and forwards `X-Auth-Request-Dpop-Jkt` |
 
 ---
@@ -234,13 +237,13 @@ The ADR for these decisions is written in Slice 1. The next free number is the n
 | Slice | Content | Depends on |
 |---|---|---|
 | 1 | `dpop.py`, `dpop_jti.py`, config keys, dispatch in `auth.py`, `test_auth_dpop.py` (AC-1 to AC-19), the ADR, a CHANGELOG entry. Config off by default | — |
-| 2 | Env values in the dev overlay; release to dev; live check with a real cogito-host token from the k8s-auth side | Slice 1; k8s-auth registers the dev resource; Measured facts › User id equals `sub` is settled |
+| 2 | Env values in the dev overlay; release to dev; live check with a real cogito-host token from the k8s-auth side | Slice 1; k8s-auth registers the dev resource (`sub` mapping settled 2026-12-19) |
 | 3 | Env values in the prod overlays (this repository and ai-playground-deploy); release to prod | Slice 2 passes; the owner approves |
 
 ## Implementation Checklist
 
 - [ ] Read ai-playground-deploy PR #16 `custom_auth.py` (owner permission)
-- [ ] Settle Open Questions 1 and 2 with the k8s-auth session
+- [x] Settle the client path and proof algorithm with the k8s-auth session (2026-12-19)
 - [ ] Slice 1, tests first
 - [ ] Slice 2 live check on dev
 - [ ] Slice 3 after owner approval
@@ -251,15 +254,17 @@ The ADR for these decisions is written in Slice 1. The next free number is the n
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| `sub` differs from the Dex `name` for some users | Medium | Ids split, or one person's `sub` equals another person's `name`. That acts as the other person on ownership checks, and as an admin if the other person is in `admin_user_set` | The measured-facts check gates Slice 2's dev settings (owner, 2026-12-19). No other guard exists |
+| `sub` differs from the Dex `name` for some users | Low (matched for the owner, 2026-12-19) | Ids split, or one person's `sub` equals another person's `name`. That acts as the other person on ownership checks, and as an admin if the other person is in `admin_user_set` | The measured-facts check gates Slice 2's dev settings (owner, 2026-12-19). No other guard exists |
 | Clock skew between the signer and the pod | Low | Valid proofs refused | `dpop_max_age_seconds` is configurable. No guard exists today |
 | The `jti` collection grows | Low | Mongo storage | The TTL index removes entries after the window |
-| The branch on `feat/cogito-token-helper` merges first and conflicts with the client path Open Question 1 picks | Medium | Rework in the client | Settle Open Question 1 before merging either |
+| The branch on `feat/cogito-token-helper` merges first and conflicts with the relay client path | Medium | Rework in the client | The relay path is a separate route in `hub-request.sh` for Cogito sessions; the #347 helper stays the Dex fallback. Reconcile both in the client task |
 
 ## Open Questions
 
-1. **How does the client get a proof?** k8s-auth says the harness relay signs `/cli/api/...` URLs. `skill/hub-request.sh` sends the request itself with curl, and ADR-U42 keeps the token out of process arguments and files. The plan needs to know whether hub-request.sh asks the relay for a token and proof per request, or the relay sends the request itself. Either way the cogito side must say how it reaches hub-request.sh.
-2. **Which proof algorithms does the signer use?** The allow-list in FR-3 should hold exactly those, for example ES256 only.
+None open. The k8s-auth session answered both on 2026-12-19:
+
+1. **Client path.** The session's harness relay sends the request itself. In a Cogito session `hub-request.sh` sends the request with no `Authorization` header to a loopback or Unix-socket URL the relay gives the harness. The relay adds `Authorization: DPoP <token>` and a fresh proof from the host's signer, with `htu` `https://agent-knowledge-hub.slac.stanford.edu/cli/api/...` and `ath` set, and forwards it to the hub. The token and key never enter the harness or a process argument, so ADR-U42 holds. Outside Cogito, `hub-request.sh` keeps the Dex path. Cogito builds the relay and the signer's allow-list of the six paths. k8s-auth registers both resources on the cogito-host client.
+2. **Proof algorithm.** ES256 only (FR-3).
 
 ## Definition of Done
 

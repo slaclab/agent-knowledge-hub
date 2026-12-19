@@ -46,6 +46,23 @@ _UNRESERVED = frozenset(string.ascii_letters + string.digits + "-._~")
 
 INVALID_TOKEN = "invalid_token"
 INVALID_PROOF = "invalid_dpop_proof"
+INSUFFICIENT_SCOPE = "insufficient_scope"
+
+# The only requests a DPoP principal may make: the route table of skill/hub-request.sh, as the
+# backend sees it after the HTTPRoute removes /cli (todo/060 AC-20). A slug is one lowercase segment.
+_SLUG = r"[a-z0-9-]+"
+_CLIENT_ROUTES = tuple((method, re.compile(pattern)) for method, pattern in (
+    ("GET", r"/api/skills/summary"),
+    ("GET", rf"/api/skills/{_SLUG}"),
+    ("GET", rf"/api/skillsets/{_SLUG}"),
+    ("POST", r"/api/skills"),
+    ("POST", rf"/api/skills/{_SLUG}/rate"),
+    ("POST", rf"/api/me/installs/{_SLUG}"),
+))
+
+
+def route_allowed(method: str, path: str) -> bool:
+    return any(method == m and pattern.fullmatch(path) for m, pattern in _CLIENT_ROUTES)
 
 
 class Refused(Exception):
@@ -237,6 +254,9 @@ def _check_jti_unused(jti: str, iat: float) -> None:
 
 def verify_dpop(request, token: str) -> str:
     """Verify `Authorization: DPoP <token>` and its proof; return the user id (`sub`)."""
+    # Checked first: it needs no network, and a refused route spends no jti.
+    if not route_allowed(request.method, request.scope["path"]):
+        raise Refused(INSUFFICIENT_SCOPE, "route_not_allowed", status=403)
     proofs = request.headers.getlist("dpop")
     if len(proofs) != 1 or "," in proofs[0]:
         raise _proof_refused("proof_count")

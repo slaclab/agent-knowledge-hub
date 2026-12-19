@@ -27,6 +27,9 @@ these sessions needed a separate Dex login. Three facts shape the design:
   replica accepts it twice within the 60-second `iat` window.
 - A DPoP-bound token sent as `Bearer` is refused.
 - Every 401, on every path, carries a `WWW-Authenticate` challenge (RFC 9110 §15.5.2).
+- A DPoP principal may make only the six requests of the `hub-request.sh` route table. Any other
+  route answers 403 `insufficient_scope`, so a token the relay signed cannot reach an admin route
+  or a route the client never calls. The Dex path has no such limit.
 - A DPoP user's admin rights come from `ADMIN_USERS` by `sub`, as on the Dex path. The two ids
   match: for the same person, s3df-oauth2's `sub` equals Dex's `name`.
 - The branch is off until `OAUTH2_ISSUER`, `OAUTH2_JWKS_URI` and `OAUTH2_RESOURCE` are all set.

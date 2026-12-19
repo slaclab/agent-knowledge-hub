@@ -228,6 +228,13 @@ def _authenticate_dpop(request: Request, auth_header: str) -> User:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Sign-in check unavailable; try again shortly",
             )
+        if refusal.status == 403:
+            # RFC 6750 §3.1: a credential this route does not accept.
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This sign-in cannot use this route",
+                headers=_dpop_challenge(refusal.error),
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",

@@ -134,6 +134,20 @@ Where: `get_current_user` in `backend/app/auth.py`, as a new branch beside Path 
 - The log line names the failed check, and never the token, the proof, or the text of a PyJWT exception, which can embed the proof's `jwk` or header.
 - The client's existing handling of 401 (exit 5) needs no change.
 
+**FR-7 — Route allow-list (owner, 2026-12-19).**
+- A DPoP principal may make only the six requests in the route table of `skill/hub-request.sh`, as the backend sees them after the HTTPRoute removes `/cli`:
+  - `GET /api/skills/summary`
+  - `GET /api/skills/<slug>`
+  - `GET /api/skillsets/<slug>`
+  - `POST /api/skills`
+  - `POST /api/skills/<slug>/rate`
+  - `POST /api/me/installs/<slug>`
+
+  `<slug>` is one segment of `[a-z0-9-]`.
+- The check runs before every other DPoP check. It needs no network, and a refused route spends no `jti`.
+- Any other method and path answers 403 with `WWW-Authenticate: DPoP error="insufficient_scope", algs="ES256"` (RFC 6750 §3.1). On a route whose user is optional, the request is served as anonymous.
+- The Dex and `X-Internal-Secret` paths have no route limit.
+
 ### Non-functional
 
 - **NFR-1:** A request costs one extra Mongo insert after the checks pass, plus nothing else on the network. JWKS fetches are cached as the Dex path caches them.
@@ -166,6 +180,7 @@ Every AC is verified by a test in a new `backend/tests/test_auth_dpop.py`. The f
 | AC-17 | A refused DPoP token, a refused proof, a refused Bearer token, and no credentials | Each 401 carries its FR-6 challenge |
 | AC-18 | `get_current_user` runs twice in one DPoP request | One `jti` insert; both calls return the same user |
 | AC-19 | Scheme `dpop` or `DPOP`; two `DPoP` headers; a `DPoP` value with a comma | First accepted; the other two refused |
+| AC-20 | A DPoP request to any route outside FR-7, such as an admin route or `DELETE /api/skills/<slug>` | 403 `insufficient_scope`; no JWKS lookup |
 
 ---
 
@@ -237,7 +252,7 @@ The ADR for these decisions is written in Slice 1. The next free number is the n
 
 | Slice | Content | Depends on |
 |---|---|---|
-| 1 | `dpop.py`, `dpop_jti.py`, config keys, dispatch in `auth.py`, `test_auth_dpop.py` (AC-1 to AC-19), the ADR, a CHANGELOG entry. Config off by default | — |
+| 1 | `dpop.py`, `dpop_jti.py`, config keys, dispatch in `auth.py`, `test_auth_dpop.py` (AC-1 to AC-20), the ADR, a CHANGELOG entry. Config off by default | — |
 | 2 | Env values in the dev overlay; release to dev; live check with a real cogito-host token from the k8s-auth side | Slice 1; k8s-auth registers the dev resource (`sub` mapping settled 2026-12-19) |
 | 3 | Env values in the prod overlays (this repository and ai-playground-deploy); release to prod | Slice 2 passes; the owner approves |
 
@@ -249,7 +264,8 @@ The ADR for these decisions is written in Slice 1. The next free number is the n
 - [x] Slice 2 dev settings: `OAUTH2_*` in this repository's `kubernetes/overlays/dev/kustomization.yaml` and in ai-playground-deploy's `kubernetes/overlays/dev/agent-knowledge-hub/backend-deployment.yaml` (2026-12-19)
 - [ ] Slice 2 release to dev
 - [ ] Slice 2 live check on dev with a real cogito-host token
-- [ ] Slice 3 after owner approval
+- [x] Slice 3 prod settings written, not applied: `OAUTH2_*` in this repository's `kubernetes/overlays/prod/kustomization.yaml` and in ai-playground-deploy's `kubernetes/overlays/prod/agent-knowledge-hub/backend-deployment.yaml` (2026-12-19)
+- [ ] Slice 3 prod apply, after the dev live check passes, k8s-auth registers the prod resource, and the owner approves
 
 ---
 
@@ -271,7 +287,7 @@ None open. The k8s-auth session answered both on 2026-12-19:
 
 ## Definition of Done
 
-- [ ] AC-1 to AC-19 pass in CI on the PR head commit
+- [ ] AC-1 to AC-20 pass in CI on the PR head commit
 - [ ] Dex and `X-Internal-Secret` tests pass unchanged
 - [ ] `/security-review` run on the diff
 - [ ] Dev live check passes with a real token (Slice 2)
@@ -324,7 +340,7 @@ Not fixed: while the issuer's JWKS endpoint is down, each DPoP request that gets
 
 ### Follow-ups (non-blocking)
 
-- Add a server-side `(method, path)` allow-list for DPoP principals that mirrors the `hub-request.sh` route table. Today a DPoP token reaches every backend route, admin routes included, because the ingress forwards all of `/cli`. This matters more now that DPoP principals can be admins. It costs about 10 lines and one AC.
+- ~~Add a server-side `(method, path)` allow-list for DPoP principals.~~ Done in FR-7 and AC-20, 2026-12-19.
 - Store SHA-256(`jti`) instead of the raw value (RFC 9449 §11.1 guidance).
 - Also refuse any Bearer token whose unverified payload carries `cnf.jkt`, which is the RFC 9449 §7.2 test for a bound token. Document in FR-1 that §7.2 holds on stage because the Dex path refuses the token's `iss`.
 - Decouple the `htu` base from `oauth2_resource` (`dpop_htu_base`) if the audience ever stops being `<origin>/cli`.

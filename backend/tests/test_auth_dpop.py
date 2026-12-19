@@ -491,11 +491,22 @@ async def test_iat_huge_or_not_finite_is_refused_not_500(jwks, issuer_key, clien
 
 
 async def test_request_path_with_dot_segments_is_refused(jwks, issuer_key, client_key):
-    path = "/api/skills/b/files/%2E%2E/%2E%2E/a/files/x"
+    # The route allow-list already refuses every decoded path with dot segments; this exercises the
+    # htu check alone, with a raw path that normalizes to an allowed route.
     token = make_token(issuer_key, client_key)
-    proof = make_proof(client_key, token, htu=RESOURCE + "/api/skills/a/files/x")
-    exc = await refused(dpop_request(token, proof, path=path))
+    proof = make_proof(client_key, token)
+    request = dpop_request(token, proof)
+    request.scope["raw_path"] = b"/api/skills/x/%2E%2E/summary"
+    exc = await refused(request)
     assert exc.status_code == 401
+    assert 'error="invalid_dpop_proof"' in exc.headers["WWW-Authenticate"]
+
+
+async def test_decoded_path_with_dot_segments_is_refused_by_route(jwks, issuer_key, client_key):
+    path = "/api/skills/b/../summary"
+    token = make_token(issuer_key, client_key)
+    exc = await refused(dpop_request(token, make_proof(client_key, token, htu=RESOURCE + path), path=path))
+    assert exc.status_code == 403
 
 
 async def test_jti_entry_outlives_the_acceptance_window(jwks, issuer_key, client_key):
@@ -517,3 +528,54 @@ async def test_access_token_outside_jws_charset_is_refused(jwks, issuer_key, cli
     exc = await refused(request)
     assert exc.status_code == 401
     assert 'error="invalid_token"' in exc.headers["WWW-Authenticate"]
+
+
+# ---------------------------------------------------------------------------
+# AC-20: DPoP principals reach only the client's six routes
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("method,path", [
+    ("GET", "/api/skills/summary"),
+    ("GET", "/api/skills/ami-graph-builder"),
+    ("GET", "/api/skillsets/lcls-tools"),
+    ("POST", "/api/skills"),
+    ("POST", "/api/skills/ami-graph-builder/rate"),
+    ("POST", "/api/me/installs/ami-graph-builder"),
+])
+def test_ac20_client_routes_are_allowed(method, path):
+    assert dpop.route_allowed(method, path)
+
+
+@pytest.mark.parametrize("method,path", [
+    ("GET", "/api/admin/flags"),
+    ("DELETE", "/api/skills/x"),
+    ("PUT", "/api/skills/x"),
+    ("GET", "/api/skills"),
+    ("GET", "/api/skills/x/files/SKILL.md"),
+    ("POST", "/api/skillsets"),
+    ("GET", "/api/skills/Upper"),
+    ("GET", "/api/skills/a%2Fb"),
+    ("POST", "/api/skills/"),
+    ("GET", "/api/me/installs"),
+    ("GET", "/health"),
+])
+def test_ac20_other_routes_are_not_allowed(method, path):
+    assert not dpop.route_allowed(method, path)
+
+
+async def test_ac20_dpop_on_other_route_is_403_without_jwks_lookup(jwks, issuer_key, client_key):
+    path = "/api/admin/flags"
+    token = make_token(issuer_key, client_key)
+    proof = make_proof(client_key, token, htu=RESOURCE + path)
+    exc = await refused(dpop_request(token, proof, path=path))
+    assert exc.status_code == 403
+    assert exc.headers["WWW-Authenticate"] == 'DPoP error="insufficient_scope", algs="ES256"'
+    jwks.get_signing_key_from_jwt.assert_not_called()
+
+
+async def test_ac20_dpop_on_client_post_route_is_accepted(jwks, issuer_key, client_key):
+    path = "/api/skills/ami-graph-builder/rate"
+    token = make_token(issuer_key, client_key)
+    proof = make_proof(client_key, token, method="POST", htu=RESOURCE + path)
+    user = await call(dpop_request(token, proof, method="POST", path=path))
+    assert user.user_id == "alice"

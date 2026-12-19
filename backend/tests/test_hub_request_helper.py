@@ -766,7 +766,7 @@ class TestLoginHelper:
         assert result.returncode == 0
         assert catalog.requests[0]["authorization"] == f"Bearer {agent}", "header mismatch (not printed)"
 
-    def test_production_asks_with_the_file_alone_and_dev_with_the_dev_account_and_file(
+    def test_production_asks_with_its_account_and_file_and_dev_with_the_dev_account_alone(
             self, shell, catalog, second, homes, tmp_path):
         calls = tmp_path / "calls"
         token = secrets.token_urlsafe(32)
@@ -777,7 +777,7 @@ class TestLoginHelper:
         run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes))
         run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes, AKH_INSTANCE="dev"))
         assert calls.read_text().splitlines() == [
-            str(homes["real"] / TOKEN_FILE),
+            f"--account s3df {homes['real'] / TOKEN_FILE}",
             "--account s3df-dev"]
 
     def test_a_failing_helper_is_final_and_no_token_file_is_read(self, shell, catalog, homes, tmp_path):

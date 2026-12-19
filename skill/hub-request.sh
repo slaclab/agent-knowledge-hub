@@ -102,8 +102,9 @@ esac
 home=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6)
 # The host's login helper, where the image has one, and its answer is final: when it gives no login,
 # no token file is read here instead (cogito TODO #372). It is given, and never the token, the
-# development account alone on the development instance, where no file is ever read, and the
-# production file's path otherwise, which it reads only when the node's sign-in session gives nothing.
+# development account alone on the development instance, where no file is ever read, and on production
+# the production account `s3df` (the one `s3df login` leaves) with the production file's path, which it
+# reads only when the node's sign-in session gives nothing (cogito TODO #372 P4a).
 # An answer that fails the token's shape check counts as none and is never printed. Without the helper,
 # production reads its file below, and the development instance refuses.
 tok=
@@ -113,7 +114,7 @@ if test -x "$helper"; then
     else
         f=${home:+$home/$tokfile}
         case $f in "") f=${HOME:+$HOME/$tokfile} ;; esac
-        case $f in "") ;; *) tok=$("$helper" "$f" 2>/dev/null | tr -d '\r\n') ;; esac
+        case $f in "") ;; *) tok=$("$helper" --account s3df "$f" 2>/dev/null | tr -d '\r\n') ;; esac
     fi
     case $tok in
         ""|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*)

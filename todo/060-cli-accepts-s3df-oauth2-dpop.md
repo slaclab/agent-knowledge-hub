@@ -1,7 +1,7 @@
 # TODO #060 — The `/cli` API Accepts s3df-oauth2 DPoP-Bound Tokens Beside Dex
 
 > **Priority:** 🟡 P2 — Medium
-> **Status:** 🔍 Reviewed
+> **Status:** 🔄 In Progress
 > **Branch:** — (planned: `feat/cli-dpop-auth`)
 > **PR:** —
 > **Created:** 2026-12-19
@@ -242,9 +242,9 @@ The ADR for these decisions is written in Slice 1. The next free number is the n
 
 ## Implementation Checklist
 
-- [ ] Read ai-playground-deploy PR #16 `custom_auth.py` (owner permission)
+- [x] Read ai-playground-deploy PR #16 `custom_auth.py` (owner permission)
 - [x] Settle the client path and proof algorithm with the k8s-auth session (2026-12-19)
-- [ ] Slice 1, tests first
+- [x] Slice 1, tests first (2026-12-19). `get_current_user` stays synchronous; the `jti` insert reaches the event loop through `anyio.from_thread.run` from FastAPI's worker thread, instead of a separate async dependency, so no route signature changes
 - [ ] Slice 2 live check on dev
 - [ ] Slice 3 after owner approval
 

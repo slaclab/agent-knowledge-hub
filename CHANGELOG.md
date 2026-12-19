@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### The `/cli` API accepts s3df-oauth2 DPoP-bound tokens (#060)
+
+- **Cogito sessions can call the catalog with the host's sign-in** — the backend accepts `Authorization: DPoP <token>` with a `DPoP` proof, beside the Dex bearer token. It checks the s3df-oauth2 access token (issuer, signature, audience `<origin>/cli`, `client_id` `cogito-host`) and the proof (RFC 9449: method, URL, a 60-second `iat` window, `ath`, the key's thumbprint against the token's `cnf.jkt`, and a `jti` no replica has seen). The branch stays off until `OAUTH2_ISSUER`, `OAUTH2_JWKS_URI` and `OAUTH2_RESOURCE` are set. A DPoP-bound token sent as `Bearer` is refused.
+- **Every 401 carries a `WWW-Authenticate` challenge** — including the Dex bearer path, which sent none. Status codes and bodies are unchanged.
+
+**New docs:** `docs/adr/adr-u45-cli-accepts-dpop-tokens.md`.
+
 ## 0.21.1 — 2026-11-25
 
 ### Client: workspace installs and the development catalog (#057)

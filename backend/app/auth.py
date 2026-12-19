@@ -218,7 +218,7 @@ def _is_s3df_oauth2_token(token: str) -> bool:
 def _authenticate_dpop(request: Request, auth_header: str) -> User:
     parts = auth_header.split()
     try:
-        if len(parts) != 2:
+        if len(parts) != 2 or not dpop.is_jws_compact(parts[1]):
             raise dpop.Refused(dpop.INVALID_TOKEN, "authorization_shape")
         user_id = dpop.verify_dpop(request, parts[1])
     except dpop.Refused as refusal:

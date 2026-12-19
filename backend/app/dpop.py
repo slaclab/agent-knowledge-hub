@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import re
 import string
 import time
@@ -55,6 +56,10 @@ class Refused(Exception):
         self.error = error
         self.reason = reason
         self.status = status
+
+
+def is_jws_compact(value: str) -> bool:
+    return _JWS.fullmatch(value) is not None
 
 
 def _token_refused(reason: str) -> Refused:
@@ -154,6 +159,11 @@ def _expected_htu(request) -> str:
     """
     raw = request.scope.get("raw_path")
     path = raw.decode("ascii") if raw is not None else quote(request.scope["path"])
+    # The router does not remove dot segments, so a path with them would route elsewhere than the
+    # normalized URI the proof was compared against.
+    decoded = _normalize_percent(path)
+    if _remove_dot_segments(decoded) != decoded:
+        raise ValueError("request path has dot segments")
     return settings.oauth2_resource + path
 
 
@@ -207,9 +217,15 @@ async def _record_jti(jti: str, expires_at: datetime) -> None:
     await DpopProofJti(jti=jti, expires_at=expires_at).insert()
 
 
+# Kept past the acceptance window, so a MongoDB clock ahead of a replica's cannot delete an entry
+# while that replica still accepts the proof.
+_JTI_RETENTION_MARGIN_SECONDS = 60
+
+
 def _check_jti_unused(jti: str, iat: float) -> None:
     """FR-4: insert the jti; a duplicate is a replay. Any other failure refuses with 503."""
-    expires_at = datetime.fromtimestamp(iat + settings.dpop_max_age_seconds, tz=timezone.utc)
+    accepted_until = max(iat, time.time()) + settings.dpop_max_age_seconds
+    expires_at = datetime.fromtimestamp(accepted_until + _JTI_RETENTION_MARGIN_SECONDS, tz=timezone.utc)
     try:
         anyio.from_thread.run(_record_jti, jti, expires_at)
     except DuplicateKeyError:
@@ -260,6 +276,12 @@ def verify_dpop(request, token: str) -> str:
     except (ValueError, UnicodeDecodeError):
         raise _proof_refused("proof_htu")
     if isinstance(iat, bool) or not isinstance(iat, (int, float)):
+        raise _proof_refused("proof_iat")
+    try:
+        iat = float(iat)
+    except OverflowError:
+        raise _proof_refused("proof_iat")
+    if not math.isfinite(iat):
         raise _proof_refused("proof_iat")
     if abs(time.time() - iat) > settings.dpop_max_age_seconds:
         raise _proof_refused("proof_iat_window")

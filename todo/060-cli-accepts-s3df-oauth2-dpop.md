@@ -275,6 +275,23 @@ None open. The k8s-auth session answered both on 2026-12-19:
 - [ ] ADR merged; CHANGELOG entry written
 - [ ] Handoff facts sent to the k8s-auth session in the PR description
 
+
+## Problems & Solutions
+
+### Problem: the security review of Slice 1 (4cb603c) found two unauthenticated 500s and three hardening gaps
+
+**Found:** 2026-12-19, by the `/security-review` pass the Definition of Done requires. It found no authentication bypass.
+
+| Finding | Fix |
+|---|---|
+| A proof `iat` written as a huge JSON integer raised `OverflowError` before any key check, so anyone could get a 500 | `iat` is converted to a float inside a `try`, and an overflow is refused |
+| A `NaN` or infinite `iat` passed the window check and could crash the `jti` insert | `iat` must be finite |
+| `htu` is compared on the normalized path, but the router does not remove dot segments, so `%2E%2E` could route a request elsewhere than the URI the proof names | A request path that has dot segments after percent-decoding is refused |
+| The `jti` entry expired at `iat` plus the window, which a MongoDB clock ahead of a replica's could cut short | The entry lives until `max(iat, now)` plus the window plus 60 seconds |
+| The access token's character set was not checked (FR-1) | Checked before verification |
+
+Not fixed: while the issuer's JWKS endpoint is down, each DPoP request that gets through the checks done before the network call costs a blocking fetch of up to 5 seconds in a worker thread. The Dex client has the same behaviour. Outside an outage, PyJWT refreshes the JWKS at most once every 30 seconds.
+
 ---
 
 ## Board Review

@@ -469,3 +469,51 @@ def test_debug_header_dump_redacts_dpop(caplog):
     with pytest.raises(HTTPException):
         auth.get_current_user(make_request([("DPoP", "secret-proof-value")]))
     assert "secret-proof-value" not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Security review of 4cb603c
+# ---------------------------------------------------------------------------
+
+def _unsigned_proof(client_key, token: str, iat_literal: str) -> str:
+    """A proof whose iat is a raw JSON literal; the signature is junk, which these checks precede."""
+    header = _b64(json.dumps({"typ": "dpop+jwt", "alg": "ES256", "jwk": _public_jwk(client_key)}).encode())
+    body = ('{"jti":"x","htm":"GET","htu":"%s","iat":%s,"ath":"%s"}'
+            % (HTU, iat_literal, _b64(hashlib.sha256(token.encode()).digest())))
+    return f"{header}.{_b64(body.encode())}.{_b64(b'sig')}"
+
+
+@pytest.mark.parametrize("iat_literal", ["1" + "0" * 400, "NaN", "Infinity", "-Infinity"])
+async def test_iat_huge_or_not_finite_is_refused_not_500(jwks, issuer_key, client_key, iat_literal):
+    token = make_token(issuer_key, client_key)
+    exc = await refused(dpop_request(token, _unsigned_proof(client_key, token, iat_literal)))
+    assert exc.status_code == 401
+
+
+async def test_request_path_with_dot_segments_is_refused(jwks, issuer_key, client_key):
+    path = "/api/skills/b/files/%2E%2E/%2E%2E/a/files/x"
+    token = make_token(issuer_key, client_key)
+    proof = make_proof(client_key, token, htu=RESOURCE + "/api/skills/a/files/x")
+    exc = await refused(dpop_request(token, proof, path=path))
+    assert exc.status_code == 401
+
+
+async def test_jti_entry_outlives_the_acceptance_window(jwks, issuer_key, client_key):
+    from datetime import datetime, timezone
+    from app.models.dpop_jti import DpopProofJti
+
+    token = make_token(issuer_key, client_key)
+    iat = int(time.time()) - 30
+    await call(dpop_request(token, make_proof(client_key, token, iat=iat)))
+    entry = await DpopProofJti.find_one()
+    expires = entry.expires_at.replace(tzinfo=timezone.utc) if entry.expires_at.tzinfo is None else entry.expires_at
+    # Accepted until now + window by this replica's clock, so the entry lives past that, with a margin.
+    assert expires.timestamp() >= time.time() + settings.dpop_max_age_seconds + 30
+
+
+async def test_access_token_outside_jws_charset_is_refused(jwks, issuer_key, client_key):
+    token = make_token(issuer_key, client_key)
+    request = make_request([("Authorization", f"DPoP {token}!"), ("DPoP", make_proof(client_key, token + "!"))])
+    exc = await refused(request)
+    assert exc.status_code == 401
+    assert 'error="invalid_token"' in exc.headers["WWW-Authenticate"]

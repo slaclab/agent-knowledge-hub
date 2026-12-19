@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.22.0 — 2026-12-19
 
 ### The `/cli` API accepts s3df-oauth2 DPoP-bound tokens (#060)
 

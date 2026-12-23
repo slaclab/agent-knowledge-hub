@@ -4,7 +4,7 @@
 
 ### Security: the website no longer logs sign-in data
 
-- **Session cookies and tokens stay out of the logs** — a debug line in `GET /api/me`, which every page load calls, wrote all of the request's headers to the log, the caller's session cookie and `X-Auth-Bearer` token included. Production wrote 44 such lines in the 30 days before this release. The line is gone, with the ones that logged the caller's profile and user name, and a test fails if the route logs anything again.
+- **Session cookies and tokens stay out of the logs** — a debug line in `GET /api/me`, which the website calls when it opens in a browser, wrote all of the request's headers to the log, the caller's session cookie and `X-Auth-Bearer` token included. Production wrote 44 such lines in the 30 days before this release. The line is gone, with the ones that logged the caller's profile and user name, and a test fails if the route logs anything again.
 
 ### Security: the website runs on Node.js 24
 

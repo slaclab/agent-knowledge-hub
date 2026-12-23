@@ -26,7 +26,7 @@
 **Next steps:**
 1. Confirm with the k8s-auth session that dev tokens for `https://agent-knowledge-hub-dev.slac.stanford.edu/cli` come from `https://sdf-authnz-dev.slac.stanford.edu/oauth2`. Dev's settings assume it, as LiteLLM's do. Tokens from the prod issuer would be refused on `iss`.
 2. When the Cogito relay is ready, run the dev live check with a real cogito-host token through the relay.
-3. Slice 3: once k8s-auth registers the prod resource and the owner approves, release to prod. The prod overlays already hold the settings.
+3. Slice 3: once k8s-auth registers the prod resource and the owner approves, release to prod. Release 0.22.1 or later, never 0.22.0: 0.22.0's website runs Node.js 20 and logs session cookies and tokens. The prod overlays already hold the settings.
 4. Point `skill/hub-request.sh` at the relay URL in Cogito sessions, in its own task, and reconcile it with the unmerged `feat/cogito-token-helper` branch.
 
 ---

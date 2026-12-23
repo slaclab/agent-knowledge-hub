@@ -1,7 +1,7 @@
 NODE_MODULES := node_modules
 NEXT         := $(NODE_MODULES)/.bin/next
 
-REGISTRY     ?= docker.io/slaclab
+REGISTRY     ?= ghcr.io/slaclab
 IMAGE        ?= $(REGISTRY)/agent-knowledge-hub-frontend
 TAG          ?= dev
 CONTAINER_RT ?= podman

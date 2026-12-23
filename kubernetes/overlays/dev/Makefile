@@ -1,7 +1,7 @@
 CONTEXT           = agent-knowledge-hub-dev
 NAMESPACE         = dev
 KUBECONFIG       ?= $(HOME)/.kube/contexts/s3df/dev
-REGISTRY         ?= docker.io/slaclab
+REGISTRY         ?= ghcr.io/slaclab
 TAG              ?= $(shell git describe --tags --exact-match 2>/dev/null | sed 's/^v//' || echo dev)
 CONTAINER_RT     ?= sudo podman
 MONGO_SECRET_PATH ?= secret/tid/agent-knowledge-hub-dev/mongo

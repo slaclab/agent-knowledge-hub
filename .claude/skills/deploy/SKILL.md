@@ -20,8 +20,10 @@ Dev's deployments run `:latest` with `imagePullPolicy: Always`, so a dev release
 deployments pin a version tag.
 
 Image names:
-- `slaclab/agent-knowledge-hub-backend:<version>`
-- `slaclab/agent-knowledge-hub-frontend:<version>`
+- `ghcr.io/slaclab/agent-knowledge-hub-backend:<version>`
+- `ghcr.io/slaclab/agent-knowledge-hub-frontend:<version>`
+
+Only SLAC's GitHub members can read them; the clusters pull with the Secret `ghcr-pull`.
 
 ---
 
@@ -45,11 +47,12 @@ Build with rootless `podman` on the host `sdfiana008`, over `ssh`, never with `s
 storage, the build context and its temporary files on `/lscratch`, not on the NFS home: export the
 release commit with `git archive` and build from the export.
 
-Check first that podman's storage is on `/lscratch` and that it is logged in to Docker Hub. The login
-is the user's; never run `podman login` or handle a Docker Hub credential.
+Check first that podman's storage is on `/lscratch` and that it is logged in to GHCR. The login
+is the user's (`podman login ghcr.io`, with a GitHub token that has `write:packages`); never run
+`podman login` or handle that token.
 ```bash
-ssh sdfiana008 'podman info --format "{{.Store.GraphRoot}}"; podman login --get-login docker.io'
-# expect /lscratch/ytl/containers/storage and slaclab
+ssh sdfiana008 'podman info --format "{{.Store.GraphRoot}}"; podman login --get-login ghcr.io'
+# expect /lscratch/ytl/containers/storage and a GitHub user name
 ```
 
 Then build and push both images:
@@ -76,7 +79,7 @@ make pin-digests
 
 It looks up the registry digest of each image's `X.Y.Z` tag and rewrites the image lines of the two
 prod deployment files in **ai-playground-deploy**, and of this repo's prod and stage copies, to
-`slaclab/agent-knowledge-hub-{backend,frontend}:X.Y.Z@sha256:<digest>`. Dev's files stay at
+`ghcr.io/slaclab/agent-knowledge-hub-{backend,frontend}:X.Y.Z@sha256:<digest>`. Dev's files stay at
 `:latest`. Commit both repos:
 ```bash
 git -C /sdf/home/y/ytl/k8s/ai-playground-deploy add kubernetes/overlays/prod/agent-knowledge-hub/backend-deployment.yaml kubernetes/overlays/prod/agent-knowledge-hub/frontend-deployment.yaml
@@ -203,7 +206,7 @@ KUBECONFIG=~/.kube/config.sage-dev kubectl get pods -n dev -o jsonpath='{range .
 
 ## What Claude must never do
 
-- Run `podman` with `sudo`, run `podman login`, or handle a Docker Hub credential
+- Run `podman` with `sudo`, run `podman login`, or handle a registry credential
 - Build images against the NFS home: podman's storage, the build context and `TMPDIR` stay on `/lscratch`
 - Run `kubectl delete` / `drain` / `cordon` without explicit user confirmation
 - Use `vault kv put` with partial fields — use `vault kv patch` to avoid wiping other secrets

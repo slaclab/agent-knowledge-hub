@@ -12,7 +12,7 @@ PIP_AUDIT   := $(VENV)/bin/pip-audit
 LOCK_FLAGS := --quiet --generate-hashes --allow-unsafe --strip-extras
 export CUSTOM_COMPILE_COMMAND := make -C backend lock
 
-REGISTRY     ?= docker.io/slaclab
+REGISTRY     ?= ghcr.io/slaclab
 IMAGE        ?= $(REGISTRY)/agent-knowledge-hub-backend
 TAG          ?= dev
 CONTAINER_RT ?= podman

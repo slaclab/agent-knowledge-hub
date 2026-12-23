@@ -18,7 +18,7 @@ export default async function UserProfilePage(props: PageProps) {
     h.get("x-forwarded-user") ||
     null;
 
-  const profile = await getUserProfile(user_id);
+  const profile = await getUserProfile(user_id, true, viewer ?? undefined);
   // getUserProfile returns zeros for unknown users — it only fails on network error
   if (!profile) return notFound();
 

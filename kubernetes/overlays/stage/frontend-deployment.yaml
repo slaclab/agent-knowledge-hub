@@ -20,7 +20,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: frontend
-          image: slaclab/agent-knowledge-hub-frontend:0.22.1@sha256:79627c02448cfe0d991a14dba97de5384cc0b7d3e353f722ca3923a4d9dadaf5
+          image: slaclab/agent-knowledge-hub-frontend:0.22.2@sha256:f21f0adbee9e9ead0a61b40ec16a661528e39d21f08ff8a55082795965e95c27
           imagePullPolicy: Always
           ports:
             - containerPort: 3000
@@ -32,15 +32,17 @@ spec:
                 secretKeyRef:
                   name: agent-knowledge-hub-secrets
                   key: INTERNAL_API_SECRET
+          # /guides needs no backend. "/" redirects to /skills, which fails while the backend is down,
+          # so probing it restarted the website for the backend's outage.
           livenessProbe:
             httpGet:
-              path: /
+              path: /guides
               port: 3000
             initialDelaySeconds: 15
             periodSeconds: 30
           readinessProbe:
             httpGet:
-              path: /
+              path: /guides
               port: 3000
             initialDelaySeconds: 5
             periodSeconds: 10

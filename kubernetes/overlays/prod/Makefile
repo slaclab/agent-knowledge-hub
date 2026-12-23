@@ -1,7 +1,7 @@
 CONTEXT      = agent-knowledge-hub
 NAMESPACE    = agent-knowledge-hub
 KUBECONFIG  ?= $(HOME)/.kube/contexts/s3df/prod
-REGISTRY     ?= docker.io/slaclab
+REGISTRY     ?= ghcr.io/slaclab
 TAG          ?= prod
 CONTAINER_RT ?= sudo podman
 SECRET_PATH  ?= secret/tid/agent-knowledge-hub-prod

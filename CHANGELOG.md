@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed: the images move to GHCR
+
+- **Releases go to `ghcr.io/slaclab/agent-knowledge-hub-{backend,frontend}`**, which only SLAC's GitHub members can read. They were on Docker Hub, where anyone could. `make containers` needs `podman login ghcr.io` on the build host, and `make pin-digests` needs a GitHub login that can read packages.
+
 ## 0.22.2 — 2026-12-22
 
 ### Fixed: the catalog no longer goes down about once a day

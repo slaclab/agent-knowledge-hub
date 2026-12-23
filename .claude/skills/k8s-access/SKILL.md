@@ -78,7 +78,7 @@ make test
 
 Follow `.claude/skills/deploy/SKILL.md`. Images are built with rootless `podman` on `sdfiana008`,
 from a `git archive` export on `/lscratch`, and prod is pinned to image digests with
-`make pin-digests`. Claude may run the build; the Docker Hub login and `sudo` are never Claude's.
+`make pin-digests`. Claude may run the build; the GHCR login and `sudo` are never Claude's.
 
 ---
 
@@ -168,6 +168,6 @@ KUBECONFIG=<path> kubectl get secret agent-knowledge-hub-secrets -n dev -o jsonp
 ## What Claude must never do
 
 - `kubectl apply -k .` on a whole overlay — use `make apply`; a hub release applies only `overlays/<env>/agent-knowledge-hub/`
-- `sudo podman`, `podman login`, or any handling of the Docker Hub credential
+- `sudo podman`, `podman login`, or any handling of the registry credential
 - `vault kv put` with partial fields — use `vault kv patch`
 - Run destructive kubectl commands (`delete`, `drain`, `cordon`) without explicit user confirmation

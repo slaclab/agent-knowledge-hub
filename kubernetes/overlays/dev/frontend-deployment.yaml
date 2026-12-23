@@ -18,9 +18,11 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
+      imagePullSecrets:
+        - name: ghcr-pull
       containers:
         - name: frontend
-          image: slaclab/agent-knowledge-hub-frontend:0.22.2
+          image: ghcr.io/slaclab/agent-knowledge-hub-frontend:0.22.2
           imagePullPolicy: Always
           ports:
             - containerPort: 3000

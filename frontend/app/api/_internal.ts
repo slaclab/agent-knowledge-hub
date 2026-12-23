@@ -17,16 +17,6 @@ export function backendHeaders(request: NextRequest): HeadersInit {
   const forwardedUser = request.headers.get("X-Forwarded-User");
   const user = authRequestUser || vouchName || vouchUser || forwardedUser || "";
 
-  console.debug(
-    "[_internal] backendHeaders: " +
-      `${AUTH_USER_HEADER}=${JSON.stringify(authRequestUser)} ` +
-      `X-Vouch-Idp-Claims-Name=${JSON.stringify(vouchName)} ` +
-      `X-Vouch-User=${JSON.stringify(vouchUser)} ` +
-      `X-Forwarded-User=${JSON.stringify(forwardedUser)} ` +
-      `→ resolved user=${JSON.stringify(user)} ` +
-      `INTERNAL_SECRET_set=${Boolean(INTERNAL_SECRET)}`,
-  );
-
   const headers: Record<string, string> = {
     "X-Forwarded-User": user,
     "X-Internal-Secret": INTERNAL_SECRET,

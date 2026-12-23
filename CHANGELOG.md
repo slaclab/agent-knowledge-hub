@@ -2,6 +2,10 @@
 
 ## 0.22.1 — 2026-12-22
 
+### Security: the website no longer logs sign-in data
+
+- **Session cookies and tokens stay out of the logs** — a debug line in `GET /api/me`, which every page load calls, wrote all of the request's headers to the log, the caller's session cookie and `X-Auth-Bearer` token included. Production wrote 44 such lines in the 30 days before this release. The line is gone, with the ones that logged the caller's profile and user name, and a test fails if the route logs anything again.
+
 ### Security: the website runs on Node.js 24
 
 - **The website moves from Node.js 20 to 24.24.0** — Node.js 20 gets no more fixes, and its Brotli decoder has a flaw that attackers already use (CVE-2026-111497). The base image is now pinned by digest.

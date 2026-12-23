@@ -1,6 +1,33 @@
 # Changelog
 
-## Unreleased
+## 0.22.1 — 2026-12-22
+
+### Security: the website no longer logs sign-in data
+
+- **Session cookies and tokens stay out of the logs** — a debug line in `GET /api/me`, which the website calls when it opens in a browser, wrote all of the request's headers to the log, the caller's session cookie and `X-Auth-Bearer` token included. Production wrote 44 such lines in the 30 days before this release. The line is gone, with the ones that logged the caller's profile and user name, and a test fails if the route logs anything again.
+
+### Security: the website runs on Node.js 24
+
+- **The website moves from Node.js 20 to 24.24.0** — Node.js 20 gets no more fixes, and its Brotli decoder has a flaw that attackers already use (CVE-2026-111497). The base image is now pinned by digest.
+- **Website packages upgraded** — Next.js 15.5.31, DOMPurify 3.5.2 and parse5 8.1.1 in what runs, and Vite, cross-spawn, minimatch, semver and others in the build tools. `npm audit` now reports no known vulnerabilities.
+- **Nothing changes on screen or in the API.** The backend's code is the same as in 0.22.0; only its version number moves.
+
+## 0.22.0 — 2026-12-19
+
+### The `/cli` API accepts s3df-oauth2 DPoP-bound tokens (#060)
+
+- **The catalog is ready for Cogito's own sign-in** — once Cogito's relay ships, a Cogito session can list, read, install, rate and submit skills with the sign-in the host already holds, with no second `s3df login`. A stolen token is useless without the host's private key, and a captured request cannot be sent again. Sessions outside Cogito keep working as before.
+- **These sign-ins reach only what the client needs** — listing the catalog summary, reading a skill or skillset, submitting a skill, rating one and recording an install. Any other route, admin routes included, answers 403 `insufficient_scope`. Dex sign-ins have no such limit.
+- **Every 401 now says how to sign in** — each carries a `WWW-Authenticate` challenge, including the Dex bearer path, which sent none. Status codes and bodies are unchanged.
+
+### For contributors
+
+- The backend accepts `Authorization: DPoP <token>` with a `DPoP` proof (RFC 9449), beside the Dex bearer token. It checks the s3df-oauth2 access token (issuer, signature, audience `<origin>/cli`, `client_id` `cogito-host`) and the proof (method, URL, a 60-second `iat` window, `ath`, the key's thumbprint against the token's `cnf.jkt`, and a `jti` no replica has seen, kept in the new `dpop_proof_jtis` collection). A DPoP-bound token sent as `Bearer` is refused.
+- The branch stays off until `OAUTH2_ISSUER`, `OAUTH2_JWKS_URI` and `OAUTH2_RESOURCE` are set. Dev's overlay sets them for `sdf-authnz-dev`. Prod's overlay holds them too, for when prod runs this release.
+
+**New docs:** `docs/adr/adr-u45-cli-accepts-dpop-tokens.md`.
+
+## 0.21.1 — 2026-11-25
 
 ### Client: workspace installs and the development catalog (#057)
 
@@ -15,6 +42,14 @@
 - **Client 2.4.3: a workspace install links `.agents/skills` to `.claude/skills`** — Codex, OpenCode and other tools that read `.agents/skills` load the skills a workspace install writes, with no change to where the client writes them. The client makes the link only when nothing is at `.agents/skills`, leaves an existing `.agents/skills` as it is, and adds it to the repository's `info/exclude` with the installed skill (#059).
 
 **New docs:** `docs/adr/adr-u44-client-workspace-install.md`.
+
+### Fixed: an expired GitHub token no longer blocks public repos
+
+- **Adding a skill from a public repo works when `GITHUB_TOKEN` is revoked or expired** — GitHub answers 401 to any request that carries a dead token, even for a public repo, so every scan failed with `GitHub API error: 401`. The backend now repeats a rejected request without the token and logs `GITHUB_TOKEN rejected`, so a dead token slows public reads instead of stopping them. Anonymous requests are limited to 60 per hour per IP address, so replace the token when the log line appears. A rejected GitHub App token still fails as before, because an anonymous request cannot read a private repo.
+
+### Security: three backend dependencies upgraded
+
+- **`certifi` 2026.11.20, `dnspython` 2.9.2 and `opentelemetry-api` 1.45.2** — the backend lockfiles pinned versions with known advisories (PYSEC-2026-4320, CVE-2026-128089 and CVE-2026-126360), and the image build's `pip-audit` step stopped on them. Only these three pins and their hashes changed, in `requirements.lock` and `requirements-dev.lock`. `pip-audit` now reports no known vulnerabilities, and the backend suite passes.
 
 ## 0.21.0 — 2026-10-16
 

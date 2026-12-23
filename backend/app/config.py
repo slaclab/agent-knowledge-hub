@@ -41,6 +41,15 @@ class Settings(BaseSettings):
     # aud claim value — must match what SLAC Dex issues for this application
     jwt_audience: str = "s3df"
 
+    # s3df-oauth2 DPoP-bound access tokens (todo/060). The branch is on only when the issuer,
+    # JWKS URI and resource are all set and all three are https URLs (see dpop_disabled_reason).
+    oauth2_issuer: Optional[str] = None
+    oauth2_jwks_uri: Optional[str] = None
+    # The hub's resource indicator: the tokens' required `aud`, and the base of every proof's `htu`.
+    oauth2_resource: Optional[str] = None
+    oauth2_client_ids: str = "cogito-host"
+    dpop_max_age_seconds: int = 60
+
     @property
     def allowed_origins(self) -> list[str]:
         return [o.strip() for o in self.allowed_origins_str.split(",") if o.strip()]
@@ -66,6 +75,40 @@ class Settings(BaseSettings):
         if val not in allowed:
             raise ValueError(f"jwt_algorithm must be one of {allowed}, got {val!r}")
         return val
+
+    @field_validator("oauth2_issuer", "oauth2_jwks_uri", "oauth2_resource", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, v: object) -> Optional[str]:
+        if v is None:
+            return None
+        stripped = str(v).strip()
+        return stripped or None
+
+    @field_validator("oauth2_resource", mode="after")
+    @classmethod
+    def _resource_without_trailing_slash(cls, v: Optional[str]) -> Optional[str]:
+        return v.rstrip("/") if v else v
+
+    @property
+    def oauth2_client_id_set(self) -> set[str]:
+        return {c.strip() for c in self.oauth2_client_ids.split(",") if c.strip()}
+
+    @property
+    def dpop_disabled_reason(self) -> Optional[str]:
+        """None when the DPoP branch is on; otherwise why it is off."""
+        values = {
+            "OAUTH2_ISSUER": self.oauth2_issuer,
+            "OAUTH2_JWKS_URI": self.oauth2_jwks_uri,
+            "OAUTH2_RESOURCE": self.oauth2_resource,
+        }
+        if not any(values.values()):
+            return "no OAUTH2_* settings"
+        for name, value in values.items():
+            if not value:
+                return f"{name} is not set"
+            if not value.startswith("https://"):
+                return f"{name} is not an https URL"
+        return None
 
     @property
     def admin_user_set(self) -> set[str]:

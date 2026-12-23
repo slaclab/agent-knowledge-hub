@@ -22,6 +22,11 @@ configMapGenerator:
       - JWT_JWKS_URI=https://dex.slac.stanford.edu/keys
       - JWT_ISSUER=https://dex.slac.stanford.edu
       - JWT_AUDIENCE=s3df
+      # s3df-oauth2 DPoP-bound tokens from Cogito sessions (#060). All three URLs switch the branch on.
+      - OAUTH2_ISSUER=https://sdf-authnz.slac.stanford.edu/oauth2
+      - OAUTH2_JWKS_URI=https://sdf-authnz.slac.stanford.edu/oauth2/jwks
+      - OAUTH2_RESOURCE=https://agent-knowledge-hub.slac.stanford.edu/cli
+      - OAUTH2_CLIENT_IDS=cogito-host
     options:
       disableNameSuffixHash: true
 

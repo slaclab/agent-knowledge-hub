@@ -1,6 +1,6 @@
 {
   "name": "agent-knowledge-hub-frontend",
-  "version": "0.22.0",
+  "version": "0.22.1",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -22,7 +22,7 @@
     "clsx": "^2.1.1",
     "isomorphic-dompurify": "^2.15.0",
     "lucide-react": "^0.460.0",
-    "next": "15.5.28",
+    "next": "15.5.31",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
@@ -35,7 +35,7 @@
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.0",
     "eslint": "^8.57.0",
-    "eslint-config-next": "15.5.28",
+    "eslint-config-next": "15.5.31",
     "postcss": "^8.5.30",
     "tailwindcss": "^3.4.0",
     "typescript": "^5.6.0",

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.22.1 — 2026-12-22
+
+### Security: the website runs on Node.js 24
+
+- **The website moves from Node.js 20 to 24.24.0** — Node.js 20 gets no more fixes, and its Brotli decoder has a flaw that attackers already use (CVE-2026-111497). The base image is now pinned by digest.
+- **Website packages upgraded** — Next.js 15.5.31, DOMPurify 3.5.2 and parse5 8.1.1 in what runs, and Vite, cross-spawn, minimatch, semver and others in the build tools. `npm audit` now reports no known vulnerabilities.
+- **Nothing changes on screen or in the API.** The backend's code is the same as in 0.22.0; only its version number moves.
+
 ## 0.22.0 — 2026-12-19
 
 ### The `/cli` API accepts s3df-oauth2 DPoP-bound tokens (#060)

@@ -30,6 +30,13 @@ function apiBase(server = false) {
   return server ? SERVER_BASE : CLIENT_BASE;
 }
 
+// A Server Component calls the backend itself, so it must say who is looking.
+function viewerHeaders(viewerName?: string): Record<string, string> {
+  if (!viewerName) return {};
+  const secret = process.env.INTERNAL_API_SECRET;
+  return { "X-Forwarded-User": viewerName, ...(secret ? { "X-Internal-Secret": secret } : {}) };
+}
+
 async function request<T>(
   b: string,
   path: string,
@@ -78,13 +85,10 @@ export async function getSkill(
   viewerName?: string,
 ): Promise<{ skill: Skill | null; deactivated: boolean; reason: string | null; superseded_by_slug?: string | null }> {
   const b = apiBase(server);
-  const fetchHeaders: HeadersInit = {};
-  if (server && viewerName) {
-    fetchHeaders["X-Forwarded-User"] = viewerName;
-    const secret = process.env.INTERNAL_API_SECRET;
-    if (secret) fetchHeaders["X-Internal-Secret"] = secret;
-  }
-  const res = await fetch(`${b}/skills/${slug}`, { cache: "no-store", headers: fetchHeaders });
+  const res = await fetch(`${b}/skills/${slug}`, {
+    cache: "no-store",
+    headers: server ? viewerHeaders(viewerName) : {},
+  });
   if (res.status === 410) {
     const json = await res.json().catch(() => ({}));
     const detail = (json as { detail?: { code?: string; reason?: string; superseded_by_slug?: string } | string }).detail;
@@ -252,8 +256,16 @@ export async function rateSkill(
   return { data: r.data, error: r.error };
 }
 
-export async function getUserProfile(userId: string): Promise<UserProfile | null> {
-  const { data } = await request<UserProfile>(CLIENT_BASE, `/users/${encodeURIComponent(userId)}`);
+export async function getUserProfile(
+  userId: string,
+  server = false,
+  viewerName?: string,
+): Promise<UserProfile | null> {
+  const { data } = await request<UserProfile>(
+    apiBase(server),
+    `/users/${encodeURIComponent(userId)}`,
+    server ? { headers: viewerHeaders(viewerName) } : undefined,
+  );
   return data;
 }
 

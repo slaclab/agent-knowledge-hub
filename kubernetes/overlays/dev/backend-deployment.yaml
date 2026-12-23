@@ -20,10 +20,15 @@ spec:
         fsGroup: 1000
       containers:
         - name: backend
-          image: slaclab/agent-knowledge-hub-backend:0.22.1
+          image: slaclab/agent-knowledge-hub-backend:0.22.2
           imagePullPolicy: Always
           ports:
             - containerPort: 8000
+          env:
+            # Motor's default is 5 threads per CPU of the node, 320 on a 64-CPU one. The pool grows
+            # towards it under load, and each thread keeps about 1 MB, which fills the memory limit.
+            - name: MOTOR_MAX_WORKERS
+              value: "10"
           envFrom:
             - configMapRef:
                 name: backend-config

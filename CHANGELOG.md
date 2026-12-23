@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.22.2 — 2026-12-22
+
+### Fixed: the catalog no longer goes down about once a day
+
+- **The backend's memory stays flat** — it froze and was restarted about once a day, 26 times between 2026-11-25 and 2026-12-22. Motor, the MongoDB driver, may open 5 threads per CPU of the node, which is 320 on a 64-CPU one, and each thread keeps about 1 MB. `MOTOR_MAX_WORKERS=10` in the overlays caps it. On dev, three clients at once took the backend past 240 MB in 5 seconds before the cap, and it stayed near 70 MB with the cap, at the same speed.
+- **The website stays up when the backend is down** — its health check opened `/`, which leads to `/skills` and fails without the backend, so each backend outage restarted the website too. The check now opens `/guides`.
+- **Your profile page opens** — `/users/me` and `/users/<name>` answered 500, because the server asked for the profile at an address that only a browser can use.
+
 ## 0.22.1 — 2026-12-22
 
 ### Security: the website no longer logs sign-in data

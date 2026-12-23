@@ -32,15 +32,17 @@ spec:
                 secretKeyRef:
                   name: agent-knowledge-hub-secrets
                   key: INTERNAL_API_SECRET
+          # /guides needs no backend. "/" redirects to /skills, which fails while the backend is down,
+          # so probing it restarted the website for the backend's outage.
           livenessProbe:
             httpGet:
-              path: /
+              path: /guides
               port: 3000
             initialDelaySeconds: 15
             periodSeconds: 30
           readinessProbe:
             httpGet:
-              path: /
+              path: /guides
               port: 3000
             initialDelaySeconds: 5
             periodSeconds: 10

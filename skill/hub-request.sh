@@ -1,6 +1,12 @@
 # hub-request.sh: the /agent-knowledge-hub client's only route to the catalog, and the only
 # reader of the S3DF token. Run as:  sh hub-request.sh <GET|POST> <path>
 #
+# Where the image has `cogito-token` (a Cogito host), that helper's answer is final: it asks the node's
+# oidc-agent, and for the production catalog the token file when the agent gives nothing; this script
+# then reads no token file of its own, and exits 3 when the helper gives no login. Anywhere else this
+# script reads the production token file itself, and the development catalog is refused. Either way the
+# token reaches this script as the helper's output or the file's text and nothing else.
+#
 # The token never appears in a process's arguments or in a file: it reaches curl on file
 # descriptor 3 through a pipe from the printf builtin, and every other command that touches it
 # reads it from the token file or a pipe. Requests go only to one of the two origins below, the
@@ -29,18 +35,24 @@
 # cleared, because one that arrives exported would carry the token into curl's environment.
 set +aeux
 unset -f printf test command umask ulimit getent id cut tr rm cat mktemp curl
-unset origin tokfile home tok f checked name code rc slug rest IFS
+unset origin tokfile home tok f checked name code rc slug rest IFS helper account login
 PATH=/usr/bin:/bin
 LC_ALL=C
 export PATH LC_ALL
+# Nothing in the caller's environment may steer which login the helper returns or what code it loads:
+# the account comes from AKH_INSTANCE below, and a preloaded library would run inside the helper.
+unset COGITO_OIDC_ACCOUNT COGITO_OIDC_DIR LD_PRELOAD LD_LIBRARY_PATH
 ulimit -c 0
 
 origin=https://agent-knowledge-hub.slac.stanford.edu
 tokfile=.s3df-access-token
+helper=/usr/local/bin/cogito-token
+account=
 case ${AKH_INSTANCE-} in
     dev)
         origin=https://agent-knowledge-hub-dev.slac.stanford.edu
-        tokfile=.s3df-dev-access-token ;;
+        tokfile=.s3df-dev-access-token
+        account=s3df-dev ;;
 esac
 
 refuse() {
@@ -88,7 +100,38 @@ esac
 # The token: from the account's real home, or from $HOME when the real home has none. A file in
 # the real home that fails the shape check is refused, not skipped.
 home=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6)
+# The host's login helper, where the image has one, and its answer is final: when it gives no login,
+# no token file is read here instead (cogito TODO #372). It is given, and never the token, the
+# development account alone on the development instance, where no file is ever read, and on production
+# the production account `s3df` (the one `s3df login` leaves) with the production file's path, which it
+# reads only when the node's sign-in session gives nothing (cogito TODO #372 P4a).
+# An answer that fails the token's shape check counts as none and is never printed. Without the helper,
+# production reads its file below, and the development instance refuses.
+tok=
+if test -x "$helper"; then
+    if test -n "$account"; then
+        tok=$("$helper" --account "$account" 2>/dev/null | tr -d '\r\n')
+    else
+        f=${home:+$home/$tokfile}
+        case $f in "") f=${HOME:+$HOME/$tokfile} ;; esac
+        case $f in "") ;; *) tok=$("$helper" --account s3df "$f" 2>/dev/null | tr -d '\r\n') ;; esac
+    fi
+    case $tok in
+        ""|*[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*)
+            case $account in "") login="s3df login" ;; *) login="s3df login --dev" ;; esac
+            printf "agent-knowledge-hub: no sign-in: the host's login helper gave none; run: %s\n" "$login" >&2
+            exit 3 ;;
+    esac
+else
+    case $account in
+        "") ;;
+        *) printf "agent-knowledge-hub: no sign-in: the development catalog takes only the host's login helper; run: s3df login --dev\n" >&2
+           exit 3 ;;
+    esac
+fi
 checked=
+case $tok in
+"")
 for f in "${home:+$home/$tokfile}" "${HOME:+$HOME/$tokfile}"; do
     case $f in "" | "$checked") continue ;; esac
     checked="${checked:+$checked, }$f"
@@ -101,7 +144,8 @@ for f in "${home:+$home/$tokfile}" "${HOME:+$HOME/$tokfile}"; do
         esac
         break
     fi
-done
+done ;;
+esac
 case ${tok-} in
     "") printf 'agent-knowledge-hub: no token file: %s\n' "${checked:-no home directory}" >&2
         exit 3 ;;

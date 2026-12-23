@@ -32,6 +32,7 @@ SKILL_MD = SKILL_DIR / "SKILL.md"
 ORIGIN_LINE = "origin=https://agent-knowledge-hub.slac.stanford.edu"
 DEV_ORIGIN_LINE = "origin=https://agent-knowledge-hub-dev.slac.stanford.edu"
 HOME_LINE_PREFIX = "home=$(getent passwd"
+HELPER_LINE = "helper=/usr/local/bin/cogito-token"
 TOKEN_FILE = ".s3df-access-token"
 DEV_TOKEN_FILE = ".s3df-dev-access-token"
 
@@ -149,10 +150,12 @@ def homes(tmp_path):
     return dirs
 
 
-def make_copy(tmp_path: Path, origin: str, real_home: str, dev_origin: str | None = None) -> Path:
-    """The test copy: the shipped helper with its two origin lines and the real-home line replaced,
-    nothing else. The development origin defaults to a closed local port, so no test reaches the
-    real development catalog."""
+def make_copy(tmp_path: Path, origin: str, real_home: str, dev_origin: str | None = None,
+              login_helper: str | None = None) -> Path:
+    """The test copy: the shipped helper with its two origin lines, the real-home line and the login
+    helper's path replaced, nothing else. The development origin defaults to a closed local port, so no
+    test reaches the real development catalog. The login helper defaults to a path that does not exist,
+    so a test that does not name one reads the token file as before."""
     out, changed = [], 0
     dev_origin = dev_origin or f"http://127.0.0.1:{free_port()}"
     for line in HELPER.read_text().splitlines(keepends=True):
@@ -167,9 +170,12 @@ def make_copy(tmp_path: Path, origin: str, real_home: str, dev_origin: str | Non
         elif stripped.startswith(HOME_LINE_PREFIX):
             out.append(f"{indent}home={real_home}\n")
             changed += 1
+        elif stripped == HELPER_LINE:
+            out.append(f"{indent}helper={login_helper or str(tmp_path / 'no-such-cogito-token')}\n")
+            changed += 1
         else:
             out.append(line)
-    assert changed == 3, "the test copy must differ from the shipped helper on exactly three lines"
+    assert changed == 4, "the test copy must differ from the shipped helper on exactly four lines"
     copy = tmp_path / "hub-request.sh"
     copy.write_text("".join(out))
     return copy
@@ -670,6 +676,7 @@ ALLOWED_FRONTMATTER = {"name", "description", "when_to_use", "argument-hint", "a
 
 FR7_LINES = [
     "No S3DF sign-in found at",
+    "No S3DF sign-in on this host.",
     "does not hold a valid token.",
     "The catalog did not accept your S3DF sign-in. It has most likely expired.",
     "To sign in again:",
@@ -687,6 +694,9 @@ FR7_LINES = [
 
 
 class TestShippedFiles:
+    def test_the_login_helper_is_the_images_absolute_path(self):
+        assert HELPER_LINE in HELPER.read_text().splitlines()
+
     def test_origin_is_production(self):
         assert ORIGIN_LINE in [l.strip() for l in HELPER.read_text().splitlines()]
 
@@ -722,20 +732,138 @@ class TestShippedFiles:
 # #057 FR-5: the development catalog, chosen by AKH_INSTANCE=dev
 # ---------------------------------------------------------------------------
 
+def stub_login_helper(tmp_path: Path, body: str) -> str:
+    """A stand-in for the image's `cogito-token`, as an executable shell script."""
+    path = tmp_path / "cogito-token"
+    path.write_text("#!/bin/sh\n" + body + "\n")
+    path.chmod(0o755)
+    return str(path)
+
+
+@needs_proc
+@each_shell
+class TestLoginHelper:
+    """TODO #347: the image's `cogito-token` asks the node's oidc-agent and falls back to the file, so a
+    host with no token file still sends a login. Its answer is final (cogito TODO #372): when it gives no
+    login, the client reads no token file of its own. A node without the helper reads the production file
+    as before, and never a development one."""
+
+    def go(self, shell, tmp_path, catalog, homes, body, **env):
+        helper = stub_login_helper(tmp_path, body)
+        copy = make_copy(tmp_path, f"http://127.0.0.1:{catalog.port}", str(homes["real"]), login_helper=helper)
+        return run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes, **env))
+
+    def test_the_helpers_token_is_sent_with_no_token_file(self, shell, catalog, homes, tmp_path):
+        agent = secrets.token_urlsafe(32)
+        result = self.go(shell, tmp_path, catalog, homes, f"echo {agent}")
+        assert result.returncode == 0
+        assert catalog.requests[0]["authorization"] == f"Bearer {agent}", "header mismatch (not printed)"
+
+    def test_the_helpers_token_wins_over_a_stale_file(self, shell, catalog, homes, tmp_path):
+        write_token(homes["real"])
+        agent = secrets.token_urlsafe(32)
+        result = self.go(shell, tmp_path, catalog, homes, f"echo {agent}")
+        assert result.returncode == 0
+        assert catalog.requests[0]["authorization"] == f"Bearer {agent}", "header mismatch (not printed)"
+
+    def test_production_asks_with_its_account_and_file_and_dev_with_the_dev_account_alone(
+            self, shell, catalog, second, homes, tmp_path):
+        calls = tmp_path / "calls"
+        token = secrets.token_urlsafe(32)
+        body = f'echo "$*" >> {calls}; echo {token}'
+        helper = stub_login_helper(tmp_path, body)
+        copy = make_copy(tmp_path, f"http://127.0.0.1:{catalog.port}", str(homes["real"]),
+                         f"http://127.0.0.1:{second.port}", login_helper=helper)
+        run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes))
+        run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes, AKH_INSTANCE="dev"))
+        assert calls.read_text().splitlines() == [
+            f"--account s3df {homes['real'] / TOKEN_FILE}",
+            "--account s3df-dev"]
+
+    def test_a_failing_helper_is_final_and_no_token_file_is_read(self, shell, catalog, homes, tmp_path):
+        write_token(homes["real"])
+        write_token(homes["session"])
+        result = self.go(shell, tmp_path, catalog, homes, "exit 1")
+        assert result.returncode == 3
+        assert catalog.requests == []
+        assert last_err(result) == "agent-knowledge-hub: no sign-in: the host's login helper gave none; run: s3df login"
+
+    def test_a_failing_helper_on_dev_names_the_dev_login(self, shell, catalog, second, homes, tmp_path):
+        (homes["real"] / DEV_TOKEN_FILE).write_text(secrets.token_urlsafe(32) + "\n")
+        helper = stub_login_helper(tmp_path, "exit 1")
+        copy = make_copy(tmp_path, f"http://127.0.0.1:{catalog.port}", str(homes["real"]),
+                         f"http://127.0.0.1:{second.port}", login_helper=helper)
+        result = run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes, AKH_INSTANCE="dev"))
+        assert result.returncode == 3
+        assert catalog.requests == [] and second.requests == []
+        assert last_err(result) == ("agent-knowledge-hub: no sign-in: the host's login helper gave none; "
+                                    "run: s3df login --dev")
+
+    @pytest.mark.parametrize("answer", ["<html>no</html>", "two words", "tok;rm -rf", ""])
+    def test_a_helper_answer_that_is_not_a_token_is_never_sent_or_printed(
+            self, shell, catalog, homes, tmp_path, answer):
+        write_token(homes["real"])
+        result = self.go(shell, tmp_path, catalog, homes, f"echo '{answer}'")
+        assert result.returncode == 3
+        assert catalog.requests == []
+        assert answer.encode() not in result.stdout + result.stderr or not answer
+
+    def test_the_helper_receives_no_token_and_no_steering_variable(self, shell, catalog, homes, tmp_path):
+        write_token(homes["real"], "file.token-value")
+        seen = tmp_path / "seen"
+        body = (f'echo "args=$*" >> {seen}; echo "account=${{COGITO_OIDC_ACCOUNT-unset}}" >> {seen}; '
+                f'echo "preload=${{LD_PRELOAD-unset}}" >> {seen}; echo "libs=${{LD_LIBRARY_PATH-unset}}" >> {seen}; '
+                f'echo "oidcdir=${{COGITO_OIDC_DIR-unset}}" >> {seen}; echo agent.token-value')
+        result = self.go(shell, tmp_path, catalog, homes, body, COGITO_OIDC_ACCOUNT="s3df-dev",
+                         LD_PRELOAD="/tmp/evil.so", LD_LIBRARY_PATH="/tmp/evil", COGITO_OIDC_DIR="/tmp/evil-oidc")
+        assert result.returncode == 0
+        text = seen.read_text()
+        assert "file.token-value" not in text and "agent.token-value" not in text
+        assert "account=unset" in text, "an account named in the environment must not steer the helper"
+        assert "preload=unset" in text and "libs=unset" in text
+        # The helper loads its oidc-token from COGITO_OIDC_DIR when none is on /usr/bin (review L4).
+        assert "oidcdir=unset" in text
+
+    def test_the_helpers_token_never_reaches_a_process_argument_or_the_output(self, shell, catalog, homes, tmp_path):
+        agent = secrets.token_urlsafe(32)
+        result = self.go(shell, tmp_path, catalog, homes, f"echo {agent}")
+        assert agent.encode() not in result.stdout + result.stderr
+
+    def test_a_helper_that_is_not_executable_is_not_used(self, shell, catalog, homes, tmp_path):
+        token = write_token(homes["real"])
+        helper = tmp_path / "cogito-token"
+        helper.write_text("#!/bin/sh\necho agent.token-value\n")
+        copy = make_copy(tmp_path, f"http://127.0.0.1:{catalog.port}", str(homes["real"]), login_helper=str(helper))
+        result = run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes))
+        assert result.returncode == 0
+        assert catalog.requests[0]["authorization"] == f"Bearer {token}", "header mismatch (not printed)"
+
+
 @needs_proc
 @each_shell
 class TestInstance:
-    def test_dev_instance_sends_the_dev_token_to_the_dev_origin(self, shell, catalog, second, homes, tmp_path):
+    def test_dev_instance_sends_the_helpers_dev_login_to_the_dev_origin(self, shell, catalog, second, homes, tmp_path):
         write_token(homes["real"])
         dev = secrets.token_urlsafe(32)
-        (homes["real"] / DEV_TOKEN_FILE).write_text(dev + "\n")
+        helper = stub_login_helper(tmp_path, f'[ "$*" = "--account s3df-dev" ] && echo {dev}')
         copy = make_copy(tmp_path, f"http://127.0.0.1:{catalog.port}", str(homes["real"]),
-                         f"http://127.0.0.1:{second.port}")
+                         f"http://127.0.0.1:{second.port}", login_helper=helper)
         result = run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes, AKH_INSTANCE="dev"))
         assert result.returncode == 0
         assert catalog.requests == []
         assert len(second.requests) == 1
         assert second.requests[0]["authorization"] == f"Bearer {dev}", "header mismatch (not printed)"
+
+    def test_dev_instance_reads_no_token_file_without_the_helper(self, shell, catalog, second, homes, tmp_path):
+        (homes["real"] / DEV_TOKEN_FILE).write_text(secrets.token_urlsafe(32) + "\n")
+        (homes["session"] / DEV_TOKEN_FILE).write_text(secrets.token_urlsafe(32) + "\n")
+        copy = make_copy(tmp_path, f"http://127.0.0.1:{catalog.port}", str(homes["real"]),
+                         f"http://127.0.0.1:{second.port}")
+        result = run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes, AKH_INSTANCE="dev"))
+        assert result.returncode == 3
+        assert catalog.requests == [] and second.requests == []
+        assert last_err(result) == ("agent-knowledge-hub: no sign-in: the development catalog takes only the "
+                                    "host's login helper; run: s3df login --dev")
 
     @pytest.mark.parametrize("value", ["", "prod", "DEV", "dev ", "staging"])
     def test_any_other_value_uses_production(self, shell, catalog, second, homes, tmp_path, value):
@@ -756,5 +884,3 @@ class TestInstance:
         result = run([shell, str(copy), "GET", "/cli/api/skills/summary"], clean_env(homes, AKH_INSTANCE="dev"))
         assert result.returncode == 3
         assert catalog.requests == [] and second.requests == []
-        line = last_err(result)
-        assert str(homes["real"] / DEV_TOKEN_FILE) in line and str(homes["session"] / DEV_TOKEN_FILE) in line
